@@ -191,6 +191,35 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ------------------------------------------------------------- Chaîne
+
+  /// Film ou épisode en cours sur la chaîne (repris au prochain lancement).
+  String? get channelCurrent => _prefs.getString(_k('channel.current'));
+
+  /// Programme (série, collection ou film) en cours, pour ne pas le
+  /// reprendre deux fois de suite.
+  String? get channelProgram => _prefs.getString(_k('channel.program'));
+
+  Future<void> setChannelCurrent(String? itemId, {String? program}) async {
+    if (itemId == null) {
+      await _prefs.remove(_k('channel.current'));
+    } else {
+      await _prefs.setString(_k('channel.current'), itemId);
+    }
+    if (program != null) await _prefs.setString(_k('channel.program'), program);
+    notifyListeners();
+  }
+
+  /// Ce que la chaîne diffuse : films et/ou séries.
+  bool get channelMovies => _prefs.getBool(_k('channel.movies')) ?? true;
+  bool get channelSeries => _prefs.getBool(_k('channel.series')) ?? true;
+
+  Future<void> setChannelKinds({bool? movies, bool? series}) async {
+    if (movies != null) await _prefs.setBool(_k('channel.movies'), movies);
+    if (series != null) await _prefs.setBool(_k('channel.series'), series);
+    notifyListeners();
+  }
+
   /// Signale aux pages que l'état « vu / en cours » a changé (après une
   /// lecture) pour qu'elles se rechargent.
   int watchRevision = 0;

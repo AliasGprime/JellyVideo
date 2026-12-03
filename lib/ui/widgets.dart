@@ -617,6 +617,7 @@ class Loader<T> extends StatefulWidget {
 class _LoaderState<T> extends State<Loader<T>> {
   late Future<T> _future = widget.load();
   T? _last;
+  bool _hasLast = false;
   late int _rev = context.read<Session>().watchRevision;
 
   void _reload() => setState(() => _future = widget.load());
@@ -631,15 +632,18 @@ class _LoaderState<T> extends State<Loader<T>> {
     return FutureBuilder<T>(
       future: _future,
       builder: (context, snap) {
-        if (snap.hasError && _last == null) {
+        if (snap.hasError && !_hasLast) {
           return ErrorRetry(error: snap.error!, onRetry: _reload);
         }
-        if (snap.hasData) _last = snap.data;
-        final data = snap.data ?? _last;
-        if (data == null) {
+        // Une réponse « null » est une vraie réponse (ex. : rien en cours).
+        if (snap.connectionState == ConnectionState.done && !snap.hasError) {
+          _last = snap.data;
+          _hasLast = true;
+        }
+        if (!_hasLast) {
           return const Center(child: CircularProgressIndicator());
         }
-        return widget.builder(context, data, _reload);
+        return widget.builder(context, _last as T, _reload);
       },
     );
   }

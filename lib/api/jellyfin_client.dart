@@ -293,6 +293,47 @@ class JellyfinClient {
   Future<ItemsPage> collections({int start = 0, int? limit, String? letter}) =>
       items(types: 'BoxSet', start: start, limit: limit, letter: letter);
 
+  // ------------------------------------------------------------- Chaîne
+
+  /// Liste complète (sans pagination) pour la chaîne. Les films ne sont
+  /// jamais regroupés en collections ici (réglage du compte ignoré).
+  Future<List<VItem>> _allItems(Map<String, String> q) async => _page(
+    await _get('/Items', {
+      'userId': userId!,
+      'Recursive': 'true',
+      'CollapseBoxSetItems': 'false',
+      'Fields': 'ProductionYear,PremiereDate',
+      'EnableImageTypes': 'Primary,Backdrop,Thumb',
+      'Limit': '5000',
+      ...q,
+    }),
+  ).items;
+
+  /// Séries qui ont encore des épisodes non vus.
+  Future<List<VItem>> unplayedSeries() =>
+      _allItems({'IncludeItemTypes': 'Series', 'Filters': 'IsUnplayed'});
+
+  /// Films pas encore vus (ou commencés).
+  Future<List<VItem>> unplayedMovies() =>
+      _allItems({'IncludeItemTypes': 'Movie', 'Filters': 'IsUnplayed'});
+
+  Future<List<VItem>> allMovies() => _allItems({'IncludeItemTypes': 'Movie'});
+
+  Future<List<VItem>> allCollections() =>
+      _allItems({'IncludeItemTypes': 'BoxSet'});
+
+  /// Films d'une collection, dans l'ordre de sortie.
+  Future<List<VItem>> collectionMovies(String collectionId) async => _page(
+    await _get('/Items', {
+      'userId': userId!,
+      'ParentId': collectionId,
+      'IncludeItemTypes': 'Movie',
+      'Fields': _fields,
+      'SortBy': 'PremiereDate,ProductionYear,SortName',
+      'SortOrder': 'Ascending',
+    }),
+  ).items;
+
   /// Contenu d'une collection (films, séries…), par année.
   Future<ItemsPage> collectionItems(
     String collectionId, {

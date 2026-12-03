@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state/session.dart';
 import 'layout.dart';
+import 'channel_tab.dart';
 import 'library_tabs.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
@@ -18,30 +19,41 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  static const _titles = ['Accueil', 'Films', 'Séries', 'Collections'];
+  static const _titles = [
+    'Accueil',
+    'Films',
+    'Séries',
+    'Collections',
+    'Chaîne',
+  ];
   static const _icons = [
     Icons.home_outlined,
     Icons.movie_outlined,
     Icons.tv,
     Icons.video_library_outlined,
+    Icons.live_tv_outlined,
   ];
   static const _selectedIcons = [
     Icons.home,
     Icons.movie,
     Icons.tv,
     Icons.video_library,
+    Icons.live_tv,
   ];
 
   /// Un navigateur par onglet : les fiches s'ouvrent dans la zone centrale
   /// et chaque onglet garde sa page.
-  final _navKeys = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _navKeys = List.generate(_count, (_) => GlobalKey<NavigatorState>());
 
   static const _pages = <Widget>[
     HomeTab(),
     LibraryGrid(type: 'Movie'),
     LibraryGrid(type: 'Series'),
     CollectionsTab(),
+    ChannelTab(),
   ];
+
+  static const _count = 5;
 
   void _selectTab(int i) {
     if (i == _tab) {
@@ -104,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // dans l'onglet.
     final stack = IndexedStack(
       index: _tab,
-      children: [for (var i = 0; i < 4; i++) _tabNavigator(i)],
+      children: [for (var i = 0; i < _count; i++) _tabNavigator(i)],
     );
     final body = NavigatorPopHandler(
       onPopWithResult: (_) => _navKeys[_tab].currentState?.maybePop(),
@@ -117,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
           selectedIndex: _tab,
           onDestinationSelected: _selectTab,
           destinations: [
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < _count; i++)
               NavigationDestination(
                 icon: Icon(_icons[i]),
                 selectedIcon: Icon(_selectedIcons[i]),
@@ -189,7 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             destinations: [
-              for (var i = 0; i < 4; i++)
+              for (var i = 0; i < _count; i++)
                 NavigationRailDestination(
                   icon: Icon(_icons[i]),
                   selectedIcon: Icon(_selectedIcons[i]),

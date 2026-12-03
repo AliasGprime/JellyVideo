@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../api/jellyfin_client.dart';
 import '../models.dart';
 import '../state/session.dart';
+import '../state/channel.dart';
 import 'subtitles.dart';
 import 'video_element.dart';
 
@@ -16,10 +17,15 @@ import 'video_element.dart';
 class PlayerScreen extends StatefulWidget {
   final VItem item;
   final Duration start;
+
+  /// Lecture lancée par la chaîne : à la fin, un autre programme est
+  /// choisi au hasard et démarre tout seul.
+  final bool channel;
   const PlayerScreen({
     super.key,
     required this.item,
     this.start = Duration.zero,
+    this.channel = false,
   });
 
   @override
@@ -279,6 +285,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Fin atteinte : Jellyfin marque la vidéo comme vue.
     await _client.reportStopped(_item.id, info, _duration);
     if (!mounted) return;
+    if (widget.channel) {
+      // Chaîne : programme terminé, le suivant est choisi au hasard.
+      await _session.setChannelCurrent(null);
+      try {
+        final next = await Channel(_session).pickNext();
+        if (!mounted) return;
+        if (next == null) return _close();
+        // Comme à la télé : le programme suivant démarre tout de suite.
+        _replaceWith(next);
+      } catch (_) {
+        if (mounted) _close();
+      }
+      return;
+    }
     if (_item.isEpisode && _session.autoNext) {
       try {
         final next = await _client.nextEpisode(_item);
@@ -286,18 +306,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           if (mounted) _close();
           return;
         }
-        setState(() {
-          _next = next;
-          _countdown = 10;
-        });
-        _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-          if (!mounted) return t.cancel();
-          setState(() => _countdown--);
-          if (_countdown <= 0) {
-            t.cancel();
-            _playNext();
-          }
-        });
+        _startCountdown(next);
       } catch (_) {
         if (mounted) _close();
       }
@@ -306,16 +315,64 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  /// Compte à rebours de 10 s avant [next].
+  void _startCountdown(VItem next) {
+    setState(() {
+      _next = next;
+      _countdown = 10;
+    });
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      setState(() => _countdown--);
+      if (_countdown <= 0) {
+        t.cancel();
+        _playNext();
+      }
+    });
+  }
+
   void _playNext() {
     final n = _next;
     if (n == null) return;
     _countdownTimer?.cancel();
+    _replaceWith(n);
+  }
+
+  void _replaceWith(VItem n) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => PlayerScreen(item: n),
+        builder: (_) => PlayerScreen(
+          item: n,
+          // La chaîne reprend chaque programme là où il en était.
+          start: widget.channel ? n.resumePosition : Duration.zero,
+          channel: widget.channel,
+        ),
       ),
     );
+  }
+
+  /// Chaîne : passe à un autre programme tout de suite. Celui-ci garde sa
+  /// position (il reste dans « Continuer à regarder »).
+  bool _skipping = false;
+  Future<void> _skipProgram() async {
+    if (_skipping) return;
+    setState(() => _skipping = true);
+    _video.pause();
+    try {
+      final next = await Channel(_session).pickNext();
+      if (!mounted) return;
+      if (next == null) {
+        _toast("Rien d'autre à regarder sur la chaîne.");
+        _video.play();
+      } else {
+        _replaceWith(next);
+      }
+    } catch (e) {
+      _toast('$e');
+    } finally {
+      if (mounted) setState(() => _skipping = false);
+    }
   }
 
   void _close() {
@@ -632,6 +689,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ],
                         ),
                       ),
+                      if (widget.channel)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilledButton.tonalIcon(
+                            onPressed: _skipping ? null : _skipProgram,
+                            icon: _skipping
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.shuffle),
+                            label: Text(
+                              _skipping ? 'Choix en cours…' : 'Autre programme',
+                            ),
+                          ),
+                        ),
                       if (info != null)
                         Tooltip(
                           message: info.directPlay
@@ -967,10 +1043,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Épisode suivant', style: theme.textTheme.labelLarge),
+                  Text(
+                    widget.channel
+                        ? 'Ensuite sur la chaîne'
+                        : 'Épisode suivant',
+                    style: theme.textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 8),
                   Text(
-                    '${n.episodeCode} — ${n.name}',
+                    n.isEpisode
+                        ? [
+                            if (widget.channel) n.seriesName ?? '',
+                            n.episodeCode,
+                            n.name,
+                          ].where((x) => x.isNotEmpty).join(' — ')
+                        : n.name,
                     style: theme.textTheme.titleLarge,
                   ),
                   const SizedBox(height: 16),
