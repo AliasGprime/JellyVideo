@@ -1,0 +1,9 @@
+# JellyVideo : le navigateur revérifie chaque fichier à chaque visite
+# (requête légère si rien n'a changé). Après une mise à jour, tout le monde
+# reçoit donc la nouvelle version sans avoir à faire Ctrl+F5 — y compris la
+# police d'icônes, qui garde le même nom mais change d'une version à l'autre.
+<IfModule mod_headers.c>
+  Header set Cache-Control "no-cache"
+</IfModule>
+
+AddType application/wasm .wasm

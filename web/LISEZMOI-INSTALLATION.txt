@@ -1,0 +1,52 @@
+JellyVideo - version web
+========================
+
+Films et séries de votre serveur Jellyfin, dans le navigateur.
+
+INSTALLATION
+1. Copiez TOUT le contenu dans un dossier de votre serveur web, par exemple :
+      /var/www/html/video/          (Linux / Apache)
+      C:\xampp\htdocs\video\        (Windows / XAMPP)
+   Le dossier peut avoir n'importe quel nom ; la racine du site fonctionne aussi.
+2. Ouvrez le site dans un navigateur, par exemple : http://votre-site/video/
+3. L'adresse du serveur Jellyfin est proposée automatiquement (même adresse
+   que le site, port 8096). Corrigez-la si besoin, puis connectez-vous.
+
+ADRESSE DU SERVEUR FIXE (FACULTATIF)
+Pour que la page ne demande plus l'adresse du serveur Jellyfin, créez dans
+le même dossier un fichier « serveur.txt » contenant seulement l'adresse,
+par exemple :
+      http://mon-serveur:8096
+Le fichier « serveur.exemple.txt » explique le format. Les mises à jour ne
+contiennent jamais de serveur.txt : le vôtre ne sera pas écrasé.
+
+AUCUN PHP NI BASE DE DONNÉES N'EST NÉCESSAIRE
+Ce sont uniquement des fichiers statiques (HTML, JavaScript, WebAssembly).
+
+FICHIER .htaccess (APACHE)
+Le fichier caché « .htaccess » fourni règle Apache pour que :
+  - les fichiers .wasm aient le bon type (application/wasm) ;
+  - les navigateurs chargent toujours la dernière version après une mise
+    à jour (plus besoin de Ctrl+F5).
+Copiez-le avec le reste ; il est sans effet sur les autres serveurs web.
+
+MISE À JOUR
+Remplacez tous les fichiers par ceux de la nouvelle version (votre
+serveur.txt n'en fait pas partie et reste en place).
+
+LECTURE DES VIDÉOS
+Quand le navigateur sait lire le fichier tel quel (MP4 en H.264, par
+exemple), il est lu directement. Sinon, Jellyfin le convertit pendant la
+lecture : prévoyez un serveur assez puissant, ou baissez la qualité dans
+Paramètres. Les sous-titres en image (PGS, DVD) sont incrustés dans
+l'image par le serveur.
+
+RACCOURCIS CLAVIER DU LECTEUR
+  Espace ou K : lecture / pause      ← / → : reculer / avancer de 10 s
+  ↑ / ↓ : volume                     M : couper le son
+  F ou double-clic : plein écran     Échap : quitter le lecteur
+
+Paramètres (menu ⋮) : qualité, sous-titres, épisode suivant automatique.
+Ils sont enregistrés dans le navigateur où ils sont faits, pour chaque compte.
+
+hls.js : licence Apache 2.0 (voir hls/LICENSE.txt).

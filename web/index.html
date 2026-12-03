@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <!--
+    Adresse de base relative : l'application fonctionne dans n'importe quel
+    dossier du site (racine, /video/, /films/…) sans recompilation.
+  -->
+  <base href="./">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="JellyVideo – films et séries pour Jellyfin">
+  <meta name="theme-color" content="#141218">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="JellyVideo">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>JellyVideo</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #141218; }
+    #chargement {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+      color: #cbc3dc; font: 16px system-ui, sans-serif;
+    }
+    #chargement .roue {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 4px solid #4a4458; border-top-color: #cfbcff;
+      animation: tourne 0.9s linear infinite;
+    }
+    @keyframes tourne { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="chargement"><div class="roue"></div>Chargement de JellyVideo…</div>
+  <script>
+    // Retire l'écran de chargement dès que Flutter a dessiné sa première image.
+    window.addEventListener('flutter-first-frame', function () {
+      var c = document.getElementById('chargement');
+      if (c) c.remove();
+    });
+  </script>
+  <!-- hls.js (licence Apache 2.0, voir hls/LICENSE.txt) : lecture des
+       vidéos converties par Jellyfin dans Chrome, Edge et Firefox. -->
+  <script src="hls/hls.min.js"></script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

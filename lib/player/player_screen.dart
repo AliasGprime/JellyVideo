@@ -1,0 +1,970 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../api/jellyfin_client.dart';
+import '../models.dart';
+import '../state/session.dart';
+import 'subtitles.dart';
+import 'video_element.dart';
+
+/// Lecteur vidéo plein écran : reprise, sous-titres, pistes audio, qualité,
+/// épisode suivant.
+class PlayerScreen extends StatefulWidget {
+  final VItem item;
+  final Duration start;
+  const PlayerScreen({
+    super.key,
+    required this.item,
+    this.start = Duration.zero,
+  });
+
+  @override
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  late final Session _session = context.read<Session>();
+  late final JellyfinClient _client = _session.client!;
+  final VideoElement _video = VideoElement();
+  final _focus = FocusNode();
+
+  VItem get _item => widget.item;
+
+  PlaybackInfo? _info;
+  String? _error;
+  bool _loading = true;
+
+  /// Choix de l'utilisateur pour cette lecture.
+  late int? _maxBitrate = _session.maxBitrate;
+  int? _audioIndex;
+
+  /// -1 : aucun sous-titre.
+  int _subtitleIndex = -1;
+  List<Cue> _cues = const [];
+
+  /// La lecture directe a échoué : on demande une conversion au serveur.
+  bool _forceTranscode = false;
+
+  // État lu sur l'élément <video> (rafraîchi 4 fois par seconde).
+  Timer? _tick;
+  Duration _pos = Duration.zero;
+  Duration _buffered = Duration.zero;
+  bool _paused = true;
+  bool _waiting = true;
+  bool _fullscreen = false;
+
+  /// Position pendant que l'on fait glisser la barre de temps.
+  double? _dragMs;
+
+  bool _controls = true;
+  Timer? _hideTimer;
+
+  Timer? _reportTimer;
+  bool _reportedStart = false;
+  bool _finished = false;
+
+  /// Fin d'un épisode : épisode suivant et compte à rebours.
+  VItem? _next;
+  int _countdown = 0;
+  Timer? _countdownTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _video.onEnded = _onEnded;
+    _video.onError = _onVideoError;
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => _poll());
+    _reportTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _reportProgress(),
+    );
+    _start(widget.start, initial: true);
+    _showControls();
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _hideTimer?.cancel();
+    _reportTimer?.cancel();
+    _countdownTimer?.cancel();
+    final info = _info;
+    if (info != null && !_finished) {
+      _client.reportStopped(_item.id, info, _video.position);
+    }
+    if (info != null && !info.directPlay) {
+      _client.stopEncoding(info.playSessionId);
+    }
+    _video.dispose();
+    _focus.dispose();
+    exitFullscreen();
+    super.dispose();
+  }
+
+  Duration get _duration =>
+      _info?.runTime ?? _item.runTime ?? _video.duration ?? Duration.zero;
+
+  /// Demande au serveur comment lire la vidéo, puis la charge à [at].
+  Future<void> _start(Duration at, {bool initial = false}) async {
+    final old = _info;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final subsOff = initial && _session.subtitleMode == 'off';
+      final sub = initial ? (subsOff ? -1 : null) : _subtitleIndex;
+      final info = await _client.playbackInfo(
+        _item.id,
+        maxBitrate: _maxBitrate,
+        audioIndex: _audioIndex,
+        subtitleIndex: sub,
+        // Le navigateur ne sait pas changer de piste audio dans un fichier :
+        // une autre piste que celle par défaut passe par le serveur.
+        allowDirectPlay: !_forceTranscode && !_audioChanged(old),
+      );
+      if (!mounted) return;
+      if (old != null && !old.directPlay) {
+        _client.stopEncoding(old.playSessionId);
+      }
+      _info = info;
+      _audioIndex ??= info.defaultAudioIndex;
+      if (initial) {
+        _subtitleIndex = subsOff ? -1 : (info.defaultSubtitleIndex ?? -1);
+      }
+      final url = _client.videoUrl(_item.id, info);
+      _video.load(url, hls: !info.directPlay, start: at);
+      _pos = at;
+      final ok = await _video.play();
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _paused = !ok;
+      });
+      _loadSubtitles();
+      _reportedStart = false;
+      _reportStart();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  bool _audioChanged(PlaybackInfo? info) {
+    final a = _audioIndex;
+    if (a == null) return false;
+    final def = (info ?? _info)?.defaultAudioIndex;
+    return def != null && a != def;
+  }
+
+  MediaStream? _streamAt(int index) {
+    for (final s in _info?.streams ?? const <MediaStream>[]) {
+      if (s.index == index) return s;
+    }
+    return null;
+  }
+
+  /// Sous-titres texte : téléchargés et affichés par l'application.
+  /// Sous-titres image : déjà incrustés dans la vidéo par le serveur.
+  Future<void> _loadSubtitles() async {
+    final idx = _subtitleIndex;
+    final info = _info;
+    setState(() {
+      _cues = _cueCache[idx] ?? const [];
+      _subsLoading = false;
+    });
+    if (idx < 0 || info == null || _cueCache.containsKey(idx)) return;
+    final s = _streamAt(idx);
+    if (s == null || s.deliveryMethod == 'Encode') return;
+    // La première fois, Jellyfin extrait les sous-titres du fichier (MKV) :
+    // cela peut prendre une minute ou plus.
+    setState(() => _subsLoading = true);
+    try {
+      final text = await _client.subtitleText(s, _item.id, info.mediaSourceId);
+      final cues = parseVtt(text);
+      _cueCache[idx] = cues;
+      if (!mounted || _subtitleIndex != idx) return;
+      setState(() {
+        _cues = cues;
+        _subsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || _subtitleIndex != idx) return;
+      setState(() => _subsLoading = false);
+      _toast('Sous-titres indisponibles : $e');
+    }
+  }
+
+  /// Sous-titres déjà téléchargés pour cette vidéo (par index de piste).
+  final _cueCache = <int, List<Cue>>{};
+  bool _subsLoading = false;
+
+  void _onVideoError(String message) {
+    if (!mounted) return;
+    final info = _info;
+    // Lecture directe refusée par le navigateur : nouvel essai converti.
+    if (info != null && info.directPlay && !_forceTranscode) {
+      _forceTranscode = true;
+      _start(_pos);
+      return;
+    }
+    setState(() => _error = message);
+  }
+
+  void _poll() {
+    if (!mounted || _info == null) return;
+    final pos = _video.position;
+    final paused = _video.paused;
+    final waiting = _video.waiting;
+    final fs = isFullscreen;
+    final buffered = _video.bufferedEnd;
+    if (pos != _pos ||
+        paused != _paused ||
+        waiting != _waiting ||
+        fs != _fullscreen ||
+        buffered != _buffered) {
+      final pauseChanged = paused != _paused;
+      setState(() {
+        _pos = pos;
+        _paused = paused;
+        _waiting = waiting;
+        _fullscreen = fs;
+        _buffered = buffered;
+      });
+      if (pauseChanged) {
+        _reportProgress();
+        if (paused) _showControls(sticky: true);
+      }
+    }
+  }
+
+  void _reportStart() {
+    final info = _info;
+    if (info == null || _reportedStart) return;
+    _reportedStart = true;
+    _client.reportPlaying(
+      _item.id,
+      info,
+      _video.position,
+      audioIndex: _audioIndex,
+      subtitleIndex: _subtitleIndex,
+    );
+  }
+
+  void _reportProgress() {
+    final info = _info;
+    if (info == null || _finished || _loading) return;
+    _client.reportProgress(
+      _item.id,
+      info,
+      _video.position,
+      paused: _video.paused,
+      audioIndex: _audioIndex,
+      subtitleIndex: _subtitleIndex,
+    );
+  }
+
+  Future<void> _onEnded() async {
+    final info = _info;
+    if (info == null || _finished) return;
+    _finished = true;
+    // Fin atteinte : Jellyfin marque la vidéo comme vue.
+    await _client.reportStopped(_item.id, info, _duration);
+    if (!mounted) return;
+    if (_item.isEpisode && _session.autoNext) {
+      try {
+        final next = await _client.nextEpisode(_item);
+        if (!mounted || next == null) {
+          if (mounted) _close();
+          return;
+        }
+        setState(() {
+          _next = next;
+          _countdown = 10;
+        });
+        _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+          if (!mounted) return t.cancel();
+          setState(() => _countdown--);
+          if (_countdown <= 0) {
+            t.cancel();
+            _playNext();
+          }
+        });
+      } catch (_) {
+        if (mounted) _close();
+      }
+    } else {
+      _close();
+    }
+  }
+
+  void _playNext() {
+    final n = _next;
+    if (n == null) return;
+    _countdownTimer?.cancel();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PlayerScreen(item: n),
+      ),
+    );
+  }
+
+  void _close() {
+    exitFullscreen();
+    Navigator.of(context).maybePop();
+  }
+
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  // ----------------------------------------------------------- Commandes
+
+  void _showControls({bool sticky = false}) {
+    _hideTimer?.cancel();
+    if (!_controls) setState(() => _controls = true);
+    if (sticky) return;
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && !_video.paused && _dragMs == null) {
+        setState(() => _controls = false);
+      }
+    });
+  }
+
+  void _togglePlay() {
+    if (_info == null) return;
+    if (_video.paused) {
+      _video.play();
+      _showControls();
+    } else {
+      _video.pause();
+      _showControls(sticky: true);
+    }
+  }
+
+  void _seekBy(Duration d) => _seekTo(_video.position + d);
+
+  void _seekTo(Duration t) {
+    final max = _duration;
+    var target = t < Duration.zero ? Duration.zero : t;
+    if (max > Duration.zero && target > max) target = max;
+    _video.position = target;
+    setState(() => _pos = target);
+    _showControls();
+  }
+
+  void _setVolume(double v) {
+    _video.volume = v;
+    if (v > 0 && _video.muted) _video.muted = false;
+    setState(() {});
+  }
+
+  Future<void> _pickAudio(int index) async {
+    if (index == _audioIndex) return;
+    _audioIndex = index;
+    await _start(_video.position);
+  }
+
+  Future<void> _pickSubtitle(int index) async {
+    if (index == _subtitleIndex) return;
+    final old = _subtitleIndex >= 0 ? _streamAt(_subtitleIndex) : null;
+    final s = index >= 0 ? _streamAt(index) : null;
+    _subtitleIndex = index;
+    // Les sous-titres image (et l'abandon de sous-titres incrustés)
+    // demandent une nouvelle conversion au serveur.
+    final burnNow = s != null && !s.isTextSubtitle;
+    final burnedBefore = old != null && !old.isTextSubtitle;
+    if (burnNow || burnedBefore) {
+      await _start(_video.position);
+    } else {
+      setState(() {});
+      await _loadSubtitles();
+      _reportProgress();
+    }
+  }
+
+  Future<void> _pickQuality(int? bps) async {
+    if (bps == _maxBitrate) return;
+    _maxBitrate = bps;
+    await _start(_video.position);
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.keyK) {
+      if (e is KeyDownEvent) _togglePlay();
+    } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.keyJ) {
+      _seekBy(const Duration(seconds: -10));
+    } else if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.keyL) {
+      _seekBy(const Duration(seconds: 10));
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      _setVolume(_video.volume + 0.1);
+      _showControls();
+    } else if (k == LogicalKeyboardKey.arrowDown) {
+      _setVolume(_video.volume - 0.1);
+      _showControls();
+    } else if (k == LogicalKeyboardKey.keyF) {
+      if (e is KeyDownEvent) toggleFullscreen();
+    } else if (k == LogicalKeyboardKey.keyM) {
+      if (e is KeyDownEvent) setState(() => _video.muted = !_video.muted);
+    } else if (k == LogicalKeyboardKey.escape) {
+      if (!_fullscreen) _close();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  // -------------------------------------------------------------- Affichage
+
+  String get _title {
+    if (_item.isEpisode) {
+      return [
+        _item.seriesName ?? '',
+        _item.episodeCode,
+      ].where((s) => s.isNotEmpty).join(' — ');
+    }
+    return _item.name;
+  }
+
+  String? get _subtitle => _item.isEpisode ? _item.name : null;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: MouseRegion(
+          cursor: _controls ? MouseCursor.defer : SystemMouseCursors.none,
+          onHover: (_) => _showControls(sticky: _video.paused),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _video.view,
+              // Capte les clics (la vidéo elle-même ne les reçoit pas).
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) {
+                  _focus.requestFocus();
+                  if (d.kind == PointerDeviceKind.mouse) {
+                    _togglePlay();
+                  } else if (_controls) {
+                    setState(() => _controls = false);
+                  } else {
+                    _showControls();
+                  }
+                },
+                onDoubleTap: toggleFullscreen,
+              ),
+              _subtitleLayer(context),
+              if (_subsLoading)
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 130,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Chip(
+                        avatar: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        label: Text('Sous-titres en préparation…'),
+                      ),
+                    ),
+                  ),
+                ),
+              if ((_loading || _waiting) && _error == null)
+                const Center(
+                  child: IgnorePointer(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  ),
+                ),
+              _controlsLayer(context),
+              if (_error != null) _errorLayer(context),
+              if (_next != null) _nextLayer(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _subtitleLayer(BuildContext context) {
+    final text = cuesAt(_cues, _pos);
+    if (text.isEmpty) return const SizedBox.shrink();
+    final size = MediaQuery.sizeOf(context);
+    final fontSize =
+        (size.height / 22).clamp(16.0, 44.0) * _session.subtitleScale;
+    return IgnorePointer(
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 200),
+        padding: EdgeInsets.only(
+          bottom: _controls ? 120 : size.height * 0.06,
+          left: 32,
+          right: 32,
+        ),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              height: 1.25,
+              shadows: const [
+                Shadow(blurRadius: 4, color: Colors.black),
+                Shadow(offset: Offset(1.5, 1.5), blurRadius: 2, color: Colors.black),
+                Shadow(offset: Offset(-1, -1), blurRadius: 2, color: Colors.black),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _controlsLayer(BuildContext context) {
+    final theme = Theme.of(context);
+    final info = _info;
+    final total = _duration;
+    final totalMs = total.inMilliseconds.toDouble();
+    final posMs = (_dragMs ?? _pos.inMilliseconds.toDouble()).clamp(
+      0.0,
+      totalMs > 0 ? totalMs : 1.0,
+    );
+    final remaining = total - Duration(milliseconds: posMs.round());
+    const white = Colors.white;
+    return IgnorePointer(
+      ignoring: !_controls,
+      child: AnimatedOpacity(
+        opacity: _controls ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        child: Column(
+          children: [
+            // Haut : retour et titre.
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.black87, Colors.transparent],
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 16, 32),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Retour',
+                        color: white,
+                        onPressed: _close,
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                color: white,
+                              ),
+                            ),
+                            if (_subtitle != null)
+                              Text(
+                                _subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: Colors.white70,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (info != null)
+                        Tooltip(
+                          message: info.directPlay
+                              ? 'Le fichier original est lu tel quel'
+                              : 'Le serveur convertit la vidéo pour ce navigateur',
+                          child: Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              info.directPlay ? 'Lecture directe' : 'Conversion',
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Milieu : grands boutons (écran tactile).
+            Expanded(
+              child: Center(
+                child: _loading || _error != null
+                    ? const SizedBox.shrink()
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _roundButton(
+                            Icons.replay_10,
+                            'Reculer de 10 s',
+                            () => _seekBy(const Duration(seconds: -10)),
+                            48,
+                          ),
+                          const SizedBox(width: 32),
+                          _roundButton(
+                            _paused ? Icons.play_arrow : Icons.pause,
+                            _paused ? 'Lecture' : 'Pause',
+                            _togglePlay,
+                            72,
+                          ),
+                          const SizedBox(width: 32),
+                          _roundButton(
+                            Icons.forward_30,
+                            'Avancer de 30 s',
+                            () => _seekBy(const Duration(seconds: 30)),
+                            48,
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+            // Bas : barre de temps et réglages.
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [Colors.black87, Colors.transparent],
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 32, 16, 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            formatClock(Duration(milliseconds: posMs.round())),
+                            style: const TextStyle(color: white),
+                          ),
+                          Expanded(
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 4,
+                                secondaryActiveTrackColor: Colors.white38,
+                                inactiveTrackColor: Colors.white24,
+                              ),
+                              child: Slider(
+                                value: posMs,
+                                max: totalMs > 0 ? totalMs : 1,
+                                secondaryTrackValue: _buffered.inMilliseconds
+                                    .toDouble()
+                                    .clamp(0, totalMs > 0 ? totalMs : 1),
+                                label: formatClock(
+                                  Duration(milliseconds: posMs.round()),
+                                ),
+                                onChangeStart: (v) {
+                                  _hideTimer?.cancel();
+                                  setState(() => _dragMs = v);
+                                },
+                                onChanged: (v) => setState(() => _dragMs = v),
+                                onChangeEnd: (v) {
+                                  setState(() => _dragMs = null);
+                                  _seekTo(Duration(milliseconds: v.round()));
+                                },
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '-${formatClock(remaining)}',
+                            style: const TextStyle(color: white),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: _paused ? 'Lecture (espace)' : 'Pause (espace)',
+                            color: white,
+                            onPressed: _togglePlay,
+                            icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
+                          ),
+                          IconButton(
+                            tooltip: 'Reculer de 10 s (←)',
+                            color: white,
+                            onPressed: () =>
+                                _seekBy(const Duration(seconds: -10)),
+                            icon: const Icon(Icons.replay_10),
+                          ),
+                          IconButton(
+                            tooltip: 'Avancer de 30 s',
+                            color: white,
+                            onPressed: () =>
+                                _seekBy(const Duration(seconds: 30)),
+                            icon: const Icon(Icons.forward_30),
+                          ),
+                          IconButton(
+                            tooltip: _video.muted ? 'Activer le son (M)' : 'Couper le son (M)',
+                            color: white,
+                            onPressed: () =>
+                                setState(() => _video.muted = !_video.muted),
+                            icon: Icon(
+                              _video.muted || _video.volume == 0
+                                  ? Icons.volume_off
+                                  : Icons.volume_up,
+                            ),
+                          ),
+                          if (MediaQuery.sizeOf(context).width >= 600)
+                            SizedBox(
+                              width: 120,
+                              child: Slider(
+                                value: _video.muted ? 0 : _video.volume,
+                                onChanged: _setVolume,
+                              ),
+                            ),
+                          const Spacer(),
+                          if (info != null) ..._trackMenus(info),
+                          IconButton(
+                            tooltip: _fullscreen
+                                ? 'Quitter le plein écran (F)'
+                                : 'Plein écran (F)',
+                            color: white,
+                            onPressed: toggleFullscreen,
+                            icon: Icon(
+                              _fullscreen
+                                  ? Icons.fullscreen_exit
+                                  : Icons.fullscreen,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _roundButton(
+    IconData icon,
+    String tip,
+    VoidCallback onTap,
+    double size,
+  ) => IconButton(
+    tooltip: tip,
+    iconSize: size,
+    color: Colors.white,
+    style: IconButton.styleFrom(backgroundColor: Colors.black38),
+    onPressed: onTap,
+    icon: Icon(icon),
+  );
+
+  /// Menus Sous-titres, Audio et Qualité.
+  List<Widget> _trackMenus(PlaybackInfo info) {
+    Widget check(bool on) => SizedBox(
+      width: 24,
+      child: on ? const Icon(Icons.check, size: 18) : null,
+    );
+    PopupMenuItem<T> entry<T>(T value, String label, bool on, {String? sub}) =>
+        PopupMenuItem<T>(
+          value: value,
+          child: Row(
+            children: [
+              check(on),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(label),
+                    if (sub != null)
+                      Text(sub, style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    final subs = info.subtitles;
+    final audio = info.audio;
+    return [
+      PopupMenuButton<int>(
+        tooltip: 'Sous-titres',
+        icon: Icon(
+          _subtitleIndex >= 0 ? Icons.subtitles : Icons.subtitles_off,
+          color: Colors.white,
+        ),
+        onOpened: () => _showControls(sticky: true),
+        onCanceled: _showControls,
+        onSelected: (i) {
+          _showControls();
+          _pickSubtitle(i);
+        },
+        itemBuilder: (_) => [
+          entry(-1, 'Aucun', _subtitleIndex < 0),
+          for (final s in subs)
+            entry(
+              s.index,
+              s.label,
+              s.index == _subtitleIndex,
+              sub: s.isTextSubtitle
+                  ? null
+                  : 'Image : incrustés par le serveur',
+            ),
+        ],
+      ),
+      if (audio.length > 1)
+        PopupMenuButton<int>(
+          tooltip: 'Piste audio',
+          icon: const Icon(Icons.audiotrack, color: Colors.white),
+          onOpened: () => _showControls(sticky: true),
+          onCanceled: _showControls,
+          onSelected: (i) {
+            _showControls();
+            _pickAudio(i);
+          },
+          itemBuilder: (_) => [
+            for (final a in audio) entry(a.index, a.label, a.index == _audioIndex),
+          ],
+        ),
+      PopupMenuButton<int>(
+        tooltip: 'Qualité',
+        icon: const Icon(Icons.high_quality, color: Colors.white),
+        onOpened: () => _showControls(sticky: true),
+        onCanceled: _showControls,
+        onSelected: (i) {
+          _showControls();
+          _pickQuality(i == 0 ? null : i);
+        },
+        itemBuilder: (_) => [
+          for (final q in qualityChoices)
+            entry(q ?? 0, qualityLabel(q), q == _maxBitrate),
+        ],
+      ),
+    ];
+  }
+
+  Widget _errorLayer(BuildContext context) => ColoredBox(
+    color: Colors.black87,
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 48, color: Colors.white),
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              children: [
+                FilledButton(
+                  onPressed: () {
+                    _forceTranscode = true;
+                    _start(_pos);
+                  },
+                  child: const Text('Réessayer'),
+                ),
+                OutlinedButton(onPressed: _close, child: const Text('Fermer')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _nextLayer(BuildContext context) {
+    final n = _next!;
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: Colors.black87,
+      child: Center(
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Épisode suivant', style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${n.episodeCode} — ${n.name}',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(value: _countdown / 10),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () {
+                          _countdownTimer?.cancel();
+                          _close();
+                        },
+                        child: const Text('Fermer'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: _playNext,
+                        icon: const Icon(Icons.skip_next),
+                        label: Text('Lire maintenant ($_countdown)'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
