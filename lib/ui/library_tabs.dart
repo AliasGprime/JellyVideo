@@ -24,8 +24,13 @@ class HomeTab extends StatelessWidget {
         // Un épisode déjà dans « Continuer à regarder » n'est pas répété.
         final resumeIds = {for (final r in resume) r.id};
         final next = nextUp.where((e) => !resumeIds.contains(e.id)).toList();
-        if (resume.isEmpty && next.isEmpty && movies.isEmpty && series.isEmpty) {
-          return const Center(child: Text('Aucun film ni série sur le serveur.'));
+        if (resume.isEmpty &&
+            next.isEmpty &&
+            movies.isEmpty &&
+            series.isEmpty) {
+          return const Center(
+            child: Text('Aucun film ni série sur le serveur.'),
+          );
         }
         return RefreshIndicator(
           onRefresh: () async => reload(),
@@ -33,7 +38,11 @@ class HomeTab extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 24),
             children: [
               if (resume.isNotEmpty)
-                MediaRow(title: 'Continuer à regarder', items: resume, wide: true),
+                MediaRow(
+                  title: 'Continuer à regarder',
+                  items: resume,
+                  wide: true,
+                ),
               if (next.isNotEmpty)
                 MediaRow(title: 'À suivre', items: next, wide: true),
               if (movies.isNotEmpty)
@@ -92,7 +101,9 @@ class _LibraryGridState extends State<LibraryGrid> {
               for (final e in _sorts.entries)
                 MenuItemButton(
                   leadingIcon: Icon(
-                    e.key == _sort ? Icons.radio_button_checked : Icons.radio_button_off,
+                    e.key == _sort
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
                     size: 18,
                   ),
                   onPressed: () => setState(() => _sort = e.key),

@@ -25,8 +25,7 @@ extension type _HlsError._(JSObject _) implements JSObject {
   external String get details;
 }
 
-bool get _hlsAvailable =>
-    globalContext.has('Hls') && _Hls.isSupported();
+bool get _hlsAvailable => globalContext.has('Hls') && _Hls.isSupported();
 
 /// Un élément <video> du navigateur affiché dans Flutter. Les commandes
 /// (lecture, barre de temps…) sont dessinées par Flutter par-dessus.
@@ -57,10 +56,7 @@ class VideoElement {
     final type = 'jellyvideo-video-${_count++}';
     ui_web.platformViewRegistry.registerViewFactory(type, (int _) => el);
     final v = VideoElement._(el, type);
-    el.addEventListener(
-      'ended',
-      ((web.Event _) => v.onEnded?.call()).toJS,
-    );
+    el.addEventListener('ended', ((web.Event _) => v.onEnded?.call()).toJS);
     el.addEventListener(
       'error',
       ((web.Event _) {
@@ -86,14 +82,15 @@ class VideoElement {
     if (hls && _hlsAvailable) {
       final h = _Hls(
         {
-          'startPosition': startSec,
-          'maxBufferLength': 30,
-          'maxMaxBufferLength': 120,
-          // Jellyfin peut mettre du temps à préparer les premiers segments.
-          'manifestLoadingTimeOut': 30000,
-          'fragLoadingTimeOut': 60000,
-          'levelLoadingTimeOut': 30000,
-        }.jsify() as JSObject,
+              'startPosition': startSec,
+              'maxBufferLength': 30,
+              'maxMaxBufferLength': 120,
+              // Jellyfin peut mettre du temps à préparer les premiers segments.
+              'manifestLoadingTimeOut': 30000,
+              'fragLoadingTimeOut': 60000,
+              'levelLoadingTimeOut': 30000,
+            }.jsify()
+            as JSObject,
       );
       var mediaRetries = 0;
       h.on(

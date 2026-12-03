@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -371,6 +371,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {});
   }
 
+  /// Molette vers le haut : plus fort ; vers le bas : moins fort (5 %).
+  void _onVolumeWheel(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent) return;
+    // Empêche la page de défiler en même temps.
+    GestureBinding.instance.pointerSignalResolver.register(e, (ev) {
+      final dy = (ev as PointerScrollEvent).scrollDelta.dy;
+      if (dy == 0) return;
+      final base = _video.muted ? 0.0 : _video.volume;
+      _setVolume(base + (dy < 0 ? 0.05 : -0.05));
+      _showControls();
+    });
+  }
+
   Future<void> _pickAudio(int index) async {
     if (index == _audioIndex) return;
     _audioIndex = index;
@@ -408,9 +421,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.keyK) {
       if (e is KeyDownEvent) _togglePlay();
-    } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.keyJ) {
+    } else if (k == LogicalKeyboardKey.arrowLeft ||
+        k == LogicalKeyboardKey.keyJ) {
       _seekBy(const Duration(seconds: -10));
-    } else if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.keyL) {
+    } else if (k == LogicalKeyboardKey.arrowRight ||
+        k == LogicalKeyboardKey.keyL) {
       _seekBy(const Duration(seconds: 10));
     } else if (k == LogicalKeyboardKey.arrowUp) {
       _setVolume(_video.volume + 0.1);
@@ -535,8 +550,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
               height: 1.25,
               shadows: const [
                 Shadow(blurRadius: 4, color: Colors.black),
-                Shadow(offset: Offset(1.5, 1.5), blurRadius: 2, color: Colors.black),
-                Shadow(offset: Offset(-1, -1), blurRadius: 2, color: Colors.black),
+                Shadow(
+                  offset: Offset(1.5, 1.5),
+                  blurRadius: 2,
+                  color: Colors.black,
+                ),
+                Shadow(
+                  offset: Offset(-1, -1),
+                  blurRadius: 2,
+                  color: Colors.black,
+                ),
               ],
             ),
           ),
@@ -617,7 +640,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           child: Chip(
                             visualDensity: VisualDensity.compact,
                             label: Text(
-                              info.directPlay ? 'Lecture directe' : 'Conversion',
+                              info.directPlay
+                                  ? 'Lecture directe'
+                                  : 'Conversion',
                             ),
                           ),
                         ),
@@ -717,10 +742,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       Row(
                         children: [
                           IconButton(
-                            tooltip: _paused ? 'Lecture (espace)' : 'Pause (espace)',
+                            tooltip: _paused
+                                ? 'Lecture (espace)'
+                                : 'Pause (espace)',
                             color: white,
                             onPressed: _togglePlay,
-                            icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
+                            icon: Icon(
+                              _paused ? Icons.play_arrow : Icons.pause,
+                            ),
                           ),
                           IconButton(
                             tooltip: 'Reculer de 10 s (←)',
@@ -737,7 +766,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             icon: const Icon(Icons.forward_30),
                           ),
                           IconButton(
-                            tooltip: _video.muted ? 'Activer le son (M)' : 'Couper le son (M)',
+                            tooltip: _video.muted
+                                ? 'Activer le son (M)'
+                                : 'Couper le son (M)',
                             color: white,
                             onPressed: () =>
                                 setState(() => _video.muted = !_video.muted),
@@ -748,11 +779,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           ),
                           if (MediaQuery.sizeOf(context).width >= 600)
-                            SizedBox(
-                              width: 120,
-                              child: Slider(
-                                value: _video.muted ? 0 : _video.volume,
-                                onChanged: _setVolume,
+                            // Molette de la souris sur la barre : volume.
+                            Listener(
+                              onPointerSignal: _onVolumeWheel,
+                              child: SizedBox(
+                                width: 120,
+                                child: Slider(
+                                  value: _video.muted ? 0 : _video.volume,
+                                  label: '${(_video.volume * 100).round()} %',
+                                  onChanged: _setVolume,
+                                ),
                               ),
                             ),
                           const Spacer(),
@@ -845,9 +881,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               s.index,
               s.label,
               s.index == _subtitleIndex,
-              sub: s.isTextSubtitle
-                  ? null
-                  : 'Image : incrustés par le serveur',
+              sub: s.isTextSubtitle ? null : 'Image : incrustés par le serveur',
             ),
         ],
       ),
@@ -862,7 +896,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _pickAudio(i);
           },
           itemBuilder: (_) => [
-            for (final a in audio) entry(a.index, a.label, a.index == _audioIndex),
+            for (final a in audio)
+              entry(a.index, a.label, a.index == _audioIndex),
           ],
         ),
       PopupMenuButton<int>(

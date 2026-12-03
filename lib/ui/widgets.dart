@@ -121,6 +121,51 @@ class _Badges extends StatelessWidget {
   }
 }
 
+/// Au survol de la souris : bouton Lecture au centre de l'image, qui lance
+/// la vidéo directement (reprise s'il y a lieu), sans passer par la fiche.
+class _HoverPlay extends StatefulWidget {
+  final VItem item;
+  const _HoverPlay({required this.item});
+
+  @override
+  State<_HoverPlay> createState() => _HoverPlayState();
+}
+
+class _HoverPlayState extends State<_HoverPlay> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.item;
+    return Positioned.fill(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: AnimatedOpacity(
+          opacity: _hover ? 1 : 0,
+          duration: const Duration(milliseconds: 150),
+          child: IgnorePointer(
+            ignoring: !_hover,
+            child: ColoredBox(
+              color: Colors.black26,
+              child: Center(
+                child: IconButton.filled(
+                  tooltip: i.canResume
+                      ? 'Reprendre à ${formatClock(i.resumePosition)}'
+                      : 'Lire',
+                  iconSize: 32,
+                  onPressed: () => playItem(context, i),
+                  icon: const Icon(Icons.play_arrow),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Carte « affiche » (verticale 2:3) pour les grilles de films et séries.
 class PosterCard extends StatelessWidget {
   final VItem item;
@@ -151,6 +196,7 @@ class PosterCard extends StatelessWidget {
                         : Icons.movie,
                   ),
                   _Badges(item: item),
+                  if (item.playable) _HoverPlay(item: item),
                 ],
               ),
             ),
@@ -215,6 +261,7 @@ class WideCard extends StatelessWidget {
                 children: [
                   NetImage(itemId: id, type: type, maxWidth: 500),
                   _Badges(item: item),
+                  if (item.playable) _HoverPlay(item: item),
                 ],
               ),
             ),

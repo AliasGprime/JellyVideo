@@ -26,7 +26,11 @@ Map<String, dynamic> browserProfile({
   required int maxBitrate,
   bool burnSubtitles = false,
 }) {
-  final videoMp4 = ['h264', if (BrowserCaps.hevc) 'hevc', if (BrowserCaps.av1) 'av1'];
+  final videoMp4 = [
+    'h264',
+    if (BrowserCaps.hevc) 'hevc',
+    if (BrowserCaps.av1) 'av1',
+  ];
   final audioMp4 = [
     'aac',
     'mp3',
@@ -57,8 +61,11 @@ Map<String, dynamic> browserProfile({
       {
         'Container': 'webm',
         'Type': 'Video',
-        'VideoCodec': ['vp8', if (BrowserCaps.vp9) 'vp9', if (BrowserCaps.av1) 'av1']
-            .join(','),
+        'VideoCodec': [
+          'vp8',
+          if (BrowserCaps.vp9) 'vp9',
+          if (BrowserCaps.av1) 'av1',
+        ].join(','),
         'AudioCodec': 'vorbis,opus',
       },
     ],

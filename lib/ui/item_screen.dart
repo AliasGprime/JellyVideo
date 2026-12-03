@@ -136,7 +136,9 @@ class ItemDetails extends StatelessWidget {
                     label: const Text('Depuis le début'),
                   ),
                 IconButton.outlined(
-                  tooltip: item.played ? 'Marquer comme non vu' : 'Marquer comme vu',
+                  tooltip: item.played
+                      ? 'Marquer comme non vu'
+                      : 'Marquer comme vu',
                   isSelected: item.played,
                   onPressed: () => _toggle(
                     context,
@@ -186,10 +188,7 @@ class ItemDetails extends StatelessWidget {
               const SizedBox(height: 20),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 800),
-                child: Text(
-                  item.overview!,
-                  style: theme.textTheme.bodyLarge,
-                ),
+                child: Text(item.overview!, style: theme.textTheme.bodyLarge),
               ),
             ],
           ],

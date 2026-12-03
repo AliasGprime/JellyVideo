@@ -119,7 +119,10 @@ class _SearchScreenState extends State<SearchScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text(g.key, style: Theme.of(context).textTheme.titleLarge),
+                child: Text(
+                  g.key,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
             ),
             SliverPadding(

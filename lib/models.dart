@@ -244,8 +244,10 @@ class MediaStream {
   String get label {
     final t = displayTitle;
     if (t != null && t.isNotEmpty) return t;
-    return [language ?? 'Inconnue', codec ?? ''].where((s) => s.isNotEmpty)
-        .join(' · ');
+    return [
+      language ?? 'Inconnue',
+      codec ?? '',
+    ].where((s) => s.isNotEmpty).join(' · ');
   }
 }
 

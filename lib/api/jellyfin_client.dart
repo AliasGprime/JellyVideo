@@ -220,7 +220,10 @@ class JellyfinClient {
 
   /// Ordre de tri des listes de films et séries.
   static Map<String, String> sortQuery(String sort) => switch (sort) {
-    'added' => const {'SortBy': 'DateCreated,SortName', 'SortOrder': 'Descending'},
+    'added' => const {
+      'SortBy': 'DateCreated,SortName',
+      'SortOrder': 'Descending',
+    },
     'year' => const {
       'SortBy': 'ProductionYear,PremiereDate,SortName',
       'SortOrder': 'Descending',
@@ -287,11 +290,8 @@ class JellyfinClient {
     unplayedOnly: unplayedOnly,
   );
 
-  Future<ItemsPage> collections({
-    int start = 0,
-    int? limit,
-    String? letter,
-  }) => items(types: 'BoxSet', start: start, limit: limit, letter: letter);
+  Future<ItemsPage> collections({int start = 0, int? limit, String? letter}) =>
+      items(types: 'BoxSet', start: start, limit: limit, letter: letter);
 
   /// Contenu d'une collection (films, séries…), par année.
   Future<ItemsPage> collectionItems(
@@ -473,7 +473,8 @@ class JellyfinClient {
         .toList();
     final transcoding = src['TranscodingUrl'] as String?;
     final direct =
-        transcoding == null && (src['SupportsDirectPlay'] == true ||
+        transcoding == null &&
+        (src['SupportsDirectPlay'] == true ||
             src['SupportsDirectStream'] == true);
     final ticks = src['RunTimeTicks'];
     return PlaybackInfo(
@@ -510,11 +511,17 @@ class JellyfinClient {
   }
 
   /// Texte d'une piste de sous-titres au format WebVTT.
-  Future<String> subtitleText(MediaStream s, String itemId, String sourceId) async {
+  Future<String> subtitleText(
+    MediaStream s,
+    String itemId,
+    String sourceId,
+  ) async {
     final path =
         s.deliveryUrl ??
         '/Videos/$itemId/$sourceId/Subtitles/${s.index}/0/Stream.vtt';
-    final u = path.startsWith('http') ? Uri.parse(path) : Uri.parse('$baseUrl$path');
+    final u = path.startsWith('http')
+        ? Uri.parse(path)
+        : Uri.parse('$baseUrl$path');
     final res = await _http
         .get(u, headers: _headers)
         .timeout(const Duration(minutes: 5));
