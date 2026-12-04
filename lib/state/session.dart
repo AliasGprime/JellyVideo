@@ -165,6 +165,25 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adresse du site JellyVideo d'où l'application Windows prend ses mises
+  /// à jour. Par défaut : le même serveur que Jellyfin, dossier « video ».
+  String get updateSite {
+    final saved = _prefs.getString('updateSite');
+    if (saved != null && saved.isNotEmpty) return saved;
+    final u = Uri.tryParse(serverUrl);
+    if (u == null || u.host.isEmpty) return '';
+    final host = u.host.contains(':') ? '[${u.host}]' : u.host;
+    return '${u.scheme}://$host/video/';
+  }
+
+  Future<void> setUpdateSite(String url) async {
+    var v = url.trim();
+    if (v.isNotEmpty && !v.contains('://')) v = 'http://$v';
+    if (v.isNotEmpty && !v.endsWith('/')) v = '$v/';
+    await _prefs.setString('updateSite', v);
+    notifyListeners();
+  }
+
   /// Taille des sous-titres (1 = normale).
   double get subtitleScale => _prefs.getDouble(_k('subsScale')) ?? 1.0;
 

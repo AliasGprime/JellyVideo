@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:media_kit/media_kit.dart';
 
 import 'app_download.dart';
+import 'updater_native.dart';
 
 export 'app_download.dart';
 
@@ -19,6 +21,8 @@ const String platformDeviceName = 'Application Windows';
 
 Future<void> platformInit() async {
   MediaKit.ensureInitialized();
+  // Anciens fichiers d'une mise à jour (sans attendre).
+  unawaited(cleanUpOldFiles());
 }
 
 /// Texte de « serveur.txt » placé à côté de JellyVideo.exe (null : absent).

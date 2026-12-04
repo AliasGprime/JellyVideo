@@ -6,9 +6,34 @@ class AppDownload {
   final int? size;
   const AppDownload({required this.version, required this.url, this.size});
 
+  /// Lit « version.json » ; [site] est l'adresse de la page JellyVideo.
+  static AppDownload? fromJson(Map<String, dynamic> j, Uri site) {
+    final file = j['file'] as String?;
+    final version = j['version'] as String?;
+    if (file == null || version == null) return null;
+    return AppDownload(
+      version: version,
+      url: site.resolve('App/${Uri.encodeComponent(file)}').toString(),
+      size: (j['size'] as num?)?.toInt(),
+    );
+  }
+
   /// « 1.4.0, 31 Mo »
   String get details {
     final s = size;
     return s == null ? version : '$version, ${(s / 1048576).round()} Mo';
+  }
+
+  /// Vrai si cette version est plus récente que [current] (« 1.10.0 » >
+  /// « 1.9.2 »).
+  bool isNewerThan(String current) {
+    List<int> parts(String v) =>
+        v.split('.').map((p) => int.tryParse(p.trim()) ?? 0).toList();
+    final a = parts(version), b = parts(current);
+    for (var i = 0; i < a.length || i < b.length; i++) {
+      final x = i < a.length ? a[i] : 0, y = i < b.length ? b[i] : 0;
+      if (x != y) return x > y;
+    }
+    return false;
   }
 }

@@ -18,14 +18,9 @@ Future<AppDownload?> fetchAppDownload() async {
         );
     final res = await http.get(uri).timeout(const Duration(seconds: 5));
     if (res.statusCode != 200) return null;
-    final j = jsonDecode(res.body) as Map<String, dynamic>;
-    final file = j['file'] as String?;
-    final version = j['version'] as String?;
-    if (file == null || version == null) return null;
-    return AppDownload(
-      version: version,
-      url: Uri.base.resolve('App/${Uri.encodeComponent(file)}').toString(),
-      size: (j['size'] as num?)?.toInt(),
+    return AppDownload.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+      Uri.base,
     );
   } catch (_) {
     return null;

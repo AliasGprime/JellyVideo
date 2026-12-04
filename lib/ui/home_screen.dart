@@ -8,6 +8,7 @@ import 'channel_tab.dart';
 import 'library_tabs.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'update_dialog.dart';
 
 /// Écran principal : barre latérale sur ordinateur, onglets en bas sur
 /// petit écran (comme JellyMusic).
@@ -65,6 +66,12 @@ class _HomeScreenState extends State<HomeScreen> {
     fetchAppDownload().then((d) {
       if (mounted && d != null) setState(() => _download = d);
     });
+    // Application Windows : une version plus récente sur le site ?
+    if (isNativeApp) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) checkForUpdate(context, quiet: true);
+      });
+    }
   }
 
   String get _downloadTip =>

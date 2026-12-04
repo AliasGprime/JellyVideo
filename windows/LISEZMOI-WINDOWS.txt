@@ -25,6 +25,15 @@ celle du fichier.
 Raccourcis : Espace (lecture/pause), ← → (10 s), ↑ ↓ (volume),
 F (plein écran), M (muet), Échap (sortir du plein écran / fermer).
 
+Mises à jour
+------------
+À chaque lancement, JellyVideo regarde sur le site JellyVideo s'il existe
+une version plus récente et propose de l'installer : elle est
+téléchargée, remplace les fichiers de ce dossier (serveur.txt est gardé)
+et JellyVideo se relance tout seul. L'adresse du site se règle dans
+Paramètres > Application (par défaut : le même serveur que Jellyfin,
+dossier « video »).
+
 Réglages
 --------
 La connexion et les réglages (dont ceux du Mode Télé) sont gardés dans le

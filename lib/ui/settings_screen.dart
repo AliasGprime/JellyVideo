@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../platform/platform.dart';
 import '../state/session.dart';
+import 'update_dialog.dart';
 
 /// Paramètres : qualité, sous-titres, épisode suivant, compte.
 class SettingsScreen extends StatelessWidget {
@@ -87,6 +89,10 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 trailing: Text('${(s.subtitleScale * 100).round()} %'),
               ),
+              if (isNativeApp) ...[
+                section('Application'),
+                ...updateSettingsTiles(context),
+              ],
               section('Compte'),
               ListTile(
                 leading: const Icon(Icons.person),
