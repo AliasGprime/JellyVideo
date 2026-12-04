@@ -7,7 +7,7 @@ import '../state/channel.dart';
 import '../state/session.dart';
 import 'widgets.dart';
 
-/// Lance la chaîne : reprend ce qui est en cours, sinon choisit un
+/// Lance le Mode Télé : reprend ce qui est en cours, sinon choisit un
 /// programme au hasard. [another] : passe tout de suite à autre chose.
 Future<void> watchChannel(BuildContext context, {bool another = false}) async {
   final session = context.read<Session>();
@@ -18,15 +18,18 @@ Future<void> watchChannel(BuildContext context, {bool another = false}) async {
     final item = another ? await channel.pickNext() : await channel.now();
     if (item == null) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Plus rien à regarder sur la chaîne.')),
+        const SnackBar(content: Text('Plus rien à regarder en Mode Télé.')),
       );
       return;
     }
     await nav.push(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) =>
-            PlayerScreen(item: item, start: item.resumePosition, channel: true),
+        builder: (_) => PlayerScreen(
+          item: item,
+          start: Channel.startOf(session, item),
+          channel: true,
+        ),
       ),
     );
   } catch (e) {
@@ -35,7 +38,7 @@ Future<void> watchChannel(BuildContext context, {bool another = false}) async {
   session.watchChanged();
 }
 
-/// Onglet Chaîne : lecture au hasard, façon chaîne de télé, qui respecte
+/// Onglet Mode Télé : lecture au hasard, façon chaîne de télé, qui respecte
 /// l'ordre des épisodes et des sagas et reprend là où elle s'est arrêtée.
 class ChannelTab extends StatefulWidget {
   const ChannelTab({super.key});
@@ -47,6 +50,14 @@ class ChannelTab extends StatefulWidget {
 class _ChannelTabState extends State<ChannelTab> {
   bool _busy = false;
 
+  /// Liste des programmes affichée (cachée au départ).
+  bool _showList = false;
+  String _query = '';
+
+  /// Liste des programmes, rechargée quand Films / Séries change.
+  Future<List<ChannelProgram>>? _programs;
+  String _programsKey = '';
+
   Future<void> _run({bool another = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -54,120 +65,386 @@ class _ChannelTabState extends State<ChannelTab> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _reset() async {
+    final session = context.read<Session>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remettre le Mode Télé à zéro ?'),
+        content: const Text(
+          "Le Mode Télé oublie ce qu'il vous a déjà montré et repart de là "
+          'où vous en êtes sur votre compte. Votre compte ne change pas, et '
+          'les programmes décochés restent décochés.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remettre à zéro'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await session.resetChannel();
+  }
+
+  static String _fold(String t) {
+    var s = t.toLowerCase();
+    const from = 'àâäáãéèêëíìîïóòôöõúùûüçñ';
+    const to = 'aaaaaeeeeiiiiooooouuuucn';
+    for (var i = 0; i < from.length; i++) {
+      s = s.replaceAll(from[i], to[i]);
+    }
+    return s;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final s = context.watch<Session>();
+    final key = '${s.client?.userId}/${s.channelMovies}/${s.channelSeries}';
+    if (_programs == null || key != _programsKey) {
+      _programsKey = key;
+      _programs = Channel(s).programs();
+    }
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            Row(
-              children: [
-                Icon(Icons.live_tv, size: 48, color: theme.colorScheme.primary),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    'Votre chaîne choisit au hasard une série ou un film. Les '
-                    'séries reprennent à l\'épisode où vous en êtes, les sagas '
-                    'suivent l\'ordre des films. Si vous arrêtez en cours de '
-                    'route, la chaîne reprend au même endroit la prochaine '
-                    'fois, puis continue au hasard.',
-                    style: theme.textTheme.bodyLarge,
-                  ),
+        child: FutureBuilder<List<ChannelProgram>>(
+          future: _programs,
+          builder: (context, snap) {
+            final all = snap.data;
+            final q = _fold(_query.trim());
+            final shown = all == null
+                ? const <ChannelProgram>[]
+                : [
+                    for (final p in all)
+                      if (q.isEmpty || _fold(p.title).contains(q)) p,
+                  ];
+            Widget tail;
+            if (snap.hasError) {
+              tail = ErrorRetry(
+                error: snap.error!,
+                onRetry: () => setState(() => _programs = null),
+              );
+            } else if (all == null) {
+              tail = const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            } else if (shown.isEmpty) {
+              tail = Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  all.isEmpty
+                      ? 'Aucun programme : tout a déjà été vu.'
+                      : 'Aucun programme ne correspond à « $_query ».',
                 ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Loader<VItem?>(
-              key: ValueKey(s.channelCurrent),
-              load: () => Channel(s).current(),
-              builder: (context, cur, _) => cur == null
-                  ? const SizedBox.shrink()
-                  : _NowPlaying(item: cur),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 18,
-                    ),
-                  ),
-                  onPressed: _busy ? null : _run,
-                  icon: _busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.play_arrow),
-                  label: Text(
-                    s.channelCurrent == null
-                        ? 'Regarder la chaîne'
-                        : 'Reprendre la chaîne',
-                  ),
-                ),
-                if (s.channelCurrent != null)
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 18,
-                      ),
-                    ),
-                    onPressed: _busy ? null : () => _run(another: true),
-                    icon: const Icon(Icons.shuffle),
-                    label: const Text('Autre programme'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            Text('Au programme', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                FilterChip(
-                  avatar: const Icon(Icons.movie, size: 18),
-                  label: const Text('Films'),
-                  selected: s.channelMovies,
-                  // Au moins un des deux reste coché.
-                  onSelected: (v) => (v || s.channelSeries)
-                      ? s.setChannelKinds(movies: v)
-                      : null,
-                ),
-                FilterChip(
-                  avatar: const Icon(Icons.tv, size: 18),
-                  label: const Text('Séries'),
-                  selected: s.channelSeries,
-                  onSelected: (v) => (v || s.channelMovies)
-                      ? s.setChannelKinds(series: v)
-                      : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Seuls les films et les séries qui ne sont pas entièrement vus '
-              'passent sur la chaîne.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
+              );
+            } else {
+              tail = const SizedBox.shrink();
+            }
+            return ListView.builder(
+              padding: const EdgeInsets.all(24),
+              itemCount: _showList ? 2 + shown.length : 1,
+              itemBuilder: (context, i) {
+                if (i == 0) return _header(context, s, all, shown);
+                if (i == 1 + shown.length) return tail;
+                return _ProgramTile(program: shown[i - 1]);
+              },
+            );
+          },
         ),
       ),
     );
   }
+
+  /// « 7 séries sur 10 » pour 70 %.
+  static String _shareLabel(int seriesPercent) {
+    final n = (seriesPercent / 10).round();
+    return n == 5
+        ? 'Autant de séries que de films'
+        : '${_count(n, 'série')} sur 10 programmes';
+  }
+
+  static String _count(int n, String word) => '$n $word${n > 1 ? 's' : ''}';
+
+  Widget _header(
+    BuildContext context,
+    Session s,
+    List<ChannelProgram>? all,
+    List<ChannelProgram> shown,
+  ) {
+    final theme = Theme.of(context);
+    final excluded = s.channelExcluded;
+    final checked = all?.where((p) => !excluded.contains(p.key)).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.live_tv, size: 48, color: theme.colorScheme.primary),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                'Le Mode Télé choisit au hasard une série ou un film. Les '
+                "séries reprennent à l'épisode où vous en êtes, les sagas "
+                "suivent l'ordre des films. Si vous arrêtez en cours de "
+                'route, le Mode Télé reprend au même endroit la prochaine '
+                'fois, puis continue au hasard.\n\nLe Mode Télé ne change '
+                "rien à votre compte : ce que vous y regardez n'est pas "
+                'marqué comme vu et ne modifie ni « À suivre » ni '
+                '« Continuer à regarder ».',
+                style: theme.textTheme.bodyLarge,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Loader<VItem?>(
+          key: ValueKey(
+            '${s.channelCurrent}/${s.channelExcluded.contains(s.channelProgram)}/'
+            '${s.channelProgram == null ? '' : s.channelSlotsOf(s.channelProgram!).join()}',
+          ),
+          load: () => Channel(s).current(),
+          builder: (context, cur, _) =>
+              cur == null ? const SizedBox.shrink() : _NowPlaying(item: cur),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 18,
+                ),
+              ),
+              onPressed: _busy ? null : _run,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.play_arrow),
+              label: Text(
+                s.channelCurrent == null
+                    ? 'Regarder le Mode Télé'
+                    : 'Reprendre le Mode Télé',
+              ),
+            ),
+            if (s.channelCurrent != null)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 18,
+                  ),
+                ),
+                onPressed: _busy ? null : () => _run(another: true),
+                icon: const Icon(Icons.shuffle),
+                label: const Text('Autre programme'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: _busy ? null : _reset,
+          icon: const Icon(Icons.restart_alt),
+          label: const Text('Remettre le Mode Télé à zéro'),
+        ),
+        const SizedBox(height: 24),
+        Text('Au programme', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilterChip(
+              avatar: const Icon(Icons.movie, size: 18),
+              label: const Text('Films'),
+              selected: s.channelMovies,
+              // Au moins un des deux reste coché.
+              onSelected: (v) =>
+                  (v || s.channelSeries) ? s.setChannelKinds(movies: v) : null,
+            ),
+            FilterChip(
+              avatar: const Icon(Icons.tv, size: 18),
+              label: const Text('Séries'),
+              selected: s.channelSeries,
+              onSelected: (v) =>
+                  (v || s.channelMovies) ? s.setChannelKinds(series: v) : null,
+            ),
+          ],
+        ),
+        if (s.channelMovies && s.channelSeries) ...[
+          const SizedBox(height: 16),
+          Text('Séries ou films ?', style: theme.textTheme.titleSmall),
+          Row(
+            children: [
+              const Icon(Icons.tv, size: 20),
+              const SizedBox(width: 4),
+              const Text('Plus de séries'),
+              Expanded(
+                // À gauche : plus de séries ; à droite : plus de films.
+                child: Slider(
+                  value: (100 - s.channelSeriesShare).toDouble(),
+                  min: 10,
+                  max: 90,
+                  divisions: 8,
+                  label: _shareLabel(s.channelSeriesShare),
+                  onChanged: (v) => s.setChannelSeriesShare(100 - v.round()),
+                ),
+              ),
+              const Text('Plus de films'),
+              const SizedBox(width: 4),
+              const Icon(Icons.movie, size: 20),
+            ],
+          ),
+          Text(
+            "${_shareLabel(s.channelSeriesShare)}, en moyenne. C'est tiré "
+            'au sort à chaque programme : il peut quand même arriver deux '
+            'films de suite, ou plusieurs séries.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+        const SizedBox(height: 8),
+        Text(
+          'Seuls les films et les séries qui ne sont pas entièrement vus '
+          'passent en Mode Télé. Décochez ceux que vous ne voulez pas voir '
+          'passer. Les sagas et les collections comptent pour un seul '
+          'programme.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 16),
+        Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: const Icon(Icons.checklist),
+            title: const Text('Choisir les programmes'),
+            subtitle: Text(
+              checked == null
+                  ? 'Chargement des programmes…'
+                  : '$checked sur ${all!.length} programmes cochés '
+                        '(${_count(all.where((p) => p.isSeries).length, 'série')}, '
+                        '${_count(all.fold(0, (n, p) => n + p.films), 'film')})',
+            ),
+            trailing: Icon(_showList ? Icons.expand_less : Icons.expand_more),
+            onTap: () => setState(() {
+              _showList = !_showList;
+              _query = '';
+            }),
+          ),
+        ),
+        if (_showList) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Sous chaque programme, cochez les moments de la journée où il '
+            'peut passer : ${[for (var i = 0; i < 4; i++) '${Channel.slotNames[i]} (${Channel.slotHours[i]})'].join(', ')}. '
+            'En ce moment : ${Channel.slotNames[Channel.slotOf(DateTime.now())]}. '
+            "Si aucun programme coché n'est prévu pour ce moment, le Mode Télé "
+            'choisit quand même parmi tous les programmes cochés.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Chercher un programme',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: shown.isEmpty
+                    ? null
+                    : () => s.setChannelIncluded(shown.map((p) => p.key), true),
+                child: const Text('Tout cocher'),
+              ),
+              TextButton(
+                onPressed: shown.isEmpty
+                    ? null
+                    : () =>
+                          s.setChannelIncluded(shown.map((p) => p.key), false),
+                child: const Text('Tout décocher'),
+              ),
+            ],
+          ),
+          const Divider(),
+        ],
+      ],
+    );
+  }
 }
 
-/// « En ce moment sur la chaîne » : le programme commencé.
+/// Une ligne de la liste : image, nom, genre et case à cocher.
+class _ProgramTile extends StatelessWidget {
+  final ChannelProgram program;
+  const _ProgramTile({required this.program});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    final on = !s.channelExcluded.contains(program.key);
+    final slots = s.channelSlotsOf(program.key);
+    return CheckboxListTile(
+      value: on,
+      onChanged: (v) => s.setChannelIncluded([program.key], v ?? true),
+      secondary: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          width: 40,
+          height: 60,
+          child: NetImage(itemId: program.item.id, maxWidth: 120),
+        ),
+      ),
+      title: Text(program.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(program.kind),
+          const SizedBox(height: 4),
+          // Moments de la journée où il peut passer.
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < Channel.slotNames.length; i++)
+                FilterChip(
+                  label: Text(Channel.slotNames[i]),
+                  tooltip: Channel.slotHours[i],
+                  selected: slots.contains(i),
+                  showCheckmark: true,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  labelStyle: Theme.of(context).textTheme.labelSmall,
+                  padding: EdgeInsets.zero,
+                  onSelected: on
+                      ? (v) => s.setChannelSlot(program.key, i, v)
+                      : null,
+                ),
+            ],
+          ),
+        ],
+      ),
+      isThreeLine: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+    );
+  }
+}
+
+/// « En ce moment en Mode Télé » : le programme commencé.
 class _NowPlaying extends StatelessWidget {
   final VItem item;
   const _NowPlaying({required this.item});
@@ -175,6 +452,7 @@ class _NowPlaying extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final start = Channel.startOf(context.read<Session>(), item);
     final title = item.isEpisode ? (item.seriesName ?? item.name) : item.name;
     final sub = item.isEpisode
         ? '${item.episodeCode} — ${item.name}'
@@ -185,14 +463,17 @@ class _NowPlaying extends StatelessWidget {
         onTap: () => watchChannel(context),
         child: Row(
           children: [
-            SizedBox(width: 240, child: _Thumb(item: item)),
+            SizedBox(
+              width: 240,
+              child: _Thumb(item: item, start: start),
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'En ce moment sur la chaîne',
+                    'En ce moment en Mode Télé',
                     style: theme.textTheme.labelLarge?.copyWith(
                       color: theme.colorScheme.primary,
                     ),
@@ -200,9 +481,9 @@ class _NowPlaying extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(title, style: theme.textTheme.titleLarge),
                   Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  if (item.canResume)
+                  if (start > const Duration(seconds: 5))
                     Text(
-                      'Reprise à ${formatClock(item.resumePosition)}',
+                      'Reprise à ${formatClock(start)}',
                       style: theme.textTheme.bodySmall,
                     ),
                 ],
@@ -217,22 +498,27 @@ class _NowPlaying extends StatelessWidget {
 
 class _Thumb extends StatelessWidget {
   final VItem item;
-  const _Thumb({required this.item});
+  final Duration start;
+  const _Thumb({required this.item, required this.start});
 
   @override
   Widget build(BuildContext context) {
     final (id, type) = WideCard.imageFor(item);
+    final total = item.runTime?.inSeconds ?? 0;
+    final progress = total > 0 && start.inSeconds > 5
+        ? (start.inSeconds / total).clamp(0.0, 1.0)
+        : null;
     return AspectRatio(
       aspectRatio: 16 / 9,
       child: Stack(
         fit: StackFit.expand,
         children: [
           NetImage(itemId: id, type: type, maxWidth: 500),
-          if (item.progress != null)
+          if (progress != null)
             Align(
               alignment: Alignment.bottomCenter,
               child: LinearProgressIndicator(
-                value: item.progress,
+                value: progress,
                 minHeight: 4,
                 backgroundColor: Colors.black54,
               ),

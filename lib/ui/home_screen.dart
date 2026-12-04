@@ -24,7 +24,7 @@ class _HomeScreenState extends State<HomeScreen> {
     'Films',
     'Séries',
     'Collections',
-    'Chaîne',
+    'Mode Télé',
   ];
   static const _icons = [
     Icons.home_outlined,

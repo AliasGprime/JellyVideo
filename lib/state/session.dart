@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -207,6 +208,108 @@ class Session extends ChangeNotifier {
       await _prefs.setString(_k('channel.current'), itemId);
     }
     if (program != null) await _prefs.setString(_k('channel.program'), program);
+    notifyListeners();
+  }
+
+  // La chaîne ne touche pas au compte Jellyfin : ce qu'elle a montré et
+  // où elle s'est arrêtée est gardé ici, dans le navigateur.
+
+  /// Films et épisodes vus en entier sur la chaîne.
+  Set<String> get channelSeen =>
+      (_prefs.getStringList(_k('channel.seen')) ?? const []).toSet();
+
+  /// Position où la chaîne s'est arrêtée, par film ou épisode (secondes).
+  Map<String, int> get _channelPos {
+    final raw = _prefs.getString(_k('channel.pos'));
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map).map(
+        (k, v) => MapEntry(k as String, (v as num).toInt()),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Duration? channelPosition(String itemId) {
+    final s = _channelPos[itemId];
+    return s == null ? null : Duration(seconds: s);
+  }
+
+  Future<void> setChannelPosition(String itemId, Duration pos) async {
+    final m = _channelPos..[itemId] = pos.inSeconds;
+    await _prefs.setString(_k('channel.pos'), jsonEncode(m));
+  }
+
+  /// Fin d'un film ou d'un épisode sur la chaîne.
+  Future<void> markChannelSeen(String itemId) async {
+    final m = _channelPos..remove(itemId);
+    await _prefs.setString(_k('channel.pos'), jsonEncode(m));
+    await _prefs.setStringList(
+      _k('channel.seen'),
+      (channelSeen..add(itemId)).toList(),
+    );
+  }
+
+  /// Oublie tout ce que la chaîne a montré.
+  Future<void> resetChannel() async {
+    for (final n in ['seen', 'pos', 'current', 'program']) {
+      await _prefs.remove(_k('channel.$n'));
+    }
+    notifyListeners();
+  }
+
+  /// Programmes décochés : ils ne passent pas en Mode Télé.
+  Set<String> get channelExcluded =>
+      (_prefs.getStringList(_k('channel.excluded')) ?? const []).toSet();
+
+  Future<void> setChannelIncluded(Iterable<String> keys, bool included) async {
+    final set = channelExcluded;
+    included ? set.removeAll(keys) : set.addAll(keys);
+    await _prefs.setStringList(_k('channel.excluded'), set.toList());
+    notifyListeners();
+  }
+
+  /// Moments de la journée où un programme peut passer (0 matinée,
+  /// 1 après-midi, 2 soirée, 3 nuit). Rien de gardé : tous les moments.
+  Map<String, List<int>> get _channelSlots {
+    final raw = _prefs.getString(_k('channel.slots'));
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map).map(
+        (k, v) => MapEntry(k as String, (v as List).cast<int>()),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static const allSlots = {0, 1, 2, 3};
+
+  Set<int> channelSlotsOf(String programKey) =>
+      _channelSlots[programKey]?.toSet() ?? allSlots;
+
+  Future<void> setChannelSlot(String programKey, int slot, bool on) async {
+    final m = _channelSlots;
+    final set = m[programKey]?.toSet() ?? {...allSlots};
+    on ? set.add(slot) : set.remove(slot);
+    if (set.isEmpty) return; // au moins un moment reste coché
+    if (set.length == allSlots.length) {
+      m.remove(programKey);
+    } else {
+      m[programKey] = set.toList()..sort();
+    }
+    await _prefs.setString(_k('channel.slots'), jsonEncode(m));
+    notifyListeners();
+  }
+
+  /// Part des séries en Mode Télé, en % (10 à 90) : chance qu'un programme
+  /// tiré au sort soit une série plutôt qu'un film.
+  int get channelSeriesShare =>
+      _prefs.getInt(_k('channel.seriesShare'))?.clamp(10, 90) ?? 70;
+
+  Future<void> setChannelSeriesShare(int percent) async {
+    await _prefs.setInt(_k('channel.seriesShare'), percent);
     notifyListeners();
   }
 

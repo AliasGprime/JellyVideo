@@ -20,8 +20,7 @@ class BrowserCaps {
   static final bool opus = _can('audio/webm; codecs="opus"');
 
   // MKV lu directement (Chrome et Edge récents ; pas Firefox).
-  static bool _mkv(String codecs) =>
-      _can('video/x-matroska; codecs="$codecs"');
+  static bool _mkv(String codecs) => _can('video/x-matroska; codecs="$codecs"');
   static final bool mkv = _mkv('avc1.640028, mp4a.40.2');
   static List<String> get mkvVideo => [
     if (_mkv('avc1.640028')) 'h264',

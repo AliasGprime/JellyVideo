@@ -100,7 +100,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _countdownTimer?.cancel();
     final info = _info;
     if (info != null && !_finished) {
-      _client.reportStopped(_item.id, info, _video.position);
+      if (widget.channel) {
+        _saveChannelPosition();
+      } else {
+        _client.reportStopped(_item.id, info, _video.position);
+      }
     }
     if (info != null && !info.directPlay) {
       _client.stopEncoding(info.playSessionId);
@@ -252,9 +256,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  /// Chaîne : rien n'est signalé au serveur (le compte ne bouge pas), la
+  /// position est gardée dans le navigateur.
+  void _saveChannelPosition() {
+    final pos = _video.position;
+    if (_loading || pos < const Duration(seconds: 1)) return;
+    _session.setChannelPosition(_item.id, pos);
+  }
+
   void _reportStart() {
     final info = _info;
-    if (info == null || _reportedStart) return;
+    if (info == null || _reportedStart || widget.channel) return;
     _reportedStart = true;
     _client.reportPlaying(
       _item.id,
@@ -268,6 +280,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _reportProgress() {
     final info = _info;
     if (info == null || _finished || _loading) return;
+    if (widget.channel) return _saveChannelPosition();
     _client.reportProgress(
       _item.id,
       info,
@@ -282,8 +295,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final info = _info;
     if (info == null || _finished) return;
     _finished = true;
-    // Fin atteinte : Jellyfin marque la vidéo comme vue.
-    await _client.reportStopped(_item.id, info, _duration);
+    if (widget.channel) {
+      // Vu sur la chaîne seulement : le compte n'est pas marqué.
+      await _session.markChannelSeen(_item.id);
+    } else {
+      // Fin atteinte : Jellyfin marque la vidéo comme vue.
+      await _client.reportStopped(_item.id, info, _duration);
+    }
     if (!mounted) return;
     if (widget.channel) {
       // Chaîne : programme terminé, le suivant est choisi au hasard.
@@ -345,7 +363,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         builder: (_) => PlayerScreen(
           item: n,
           // La chaîne reprend chaque programme là où il en était.
-          start: widget.channel ? n.resumePosition : Duration.zero,
+          start: widget.channel ? Channel.startOf(_session, n) : Duration.zero,
           channel: widget.channel,
         ),
       ),
@@ -353,18 +371,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// Chaîne : passe à un autre programme tout de suite. Celui-ci garde sa
-  /// position (il reste dans « Continuer à regarder »).
+  /// position (la chaîne le reprendra là où il en était).
+  /// [exclude] : décoche aussi ce programme, qui ne repassera plus.
   bool _skipping = false;
-  Future<void> _skipProgram() async {
+  bool _excluding = false;
+  Future<void> _skipProgram({bool exclude = false}) async {
     if (_skipping) return;
-    setState(() => _skipping = true);
+    setState(() {
+      _skipping = true;
+      _excluding = exclude;
+    });
     _video.pause();
     try {
+      final program = _session.channelProgram;
+      if (exclude && program != null) {
+        await _session.setChannelIncluded([program], false);
+      }
       final next = await Channel(_session).pickNext();
       if (!mounted) return;
       if (next == null) {
-        _toast("Rien d'autre à regarder sur la chaîne.");
-        _video.play();
+        _toast("Rien d'autre à regarder en Mode Télé.");
+        if (exclude) {
+          await _session.setChannelCurrent(null);
+          _close();
+        } else {
+          _video.play();
+        }
       } else {
         _replaceWith(next);
       }
@@ -694,7 +726,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           padding: const EdgeInsets.only(right: 8),
                           child: FilledButton.tonalIcon(
                             onPressed: _skipping ? null : _skipProgram,
-                            icon: _skipping
+                            icon: _skipping && !_excluding
                                 ? const SizedBox(
                                     width: 18,
                                     height: 18,
@@ -704,7 +736,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   )
                                 : const Icon(Icons.shuffle),
                             label: Text(
-                              _skipping ? 'Choix en cours…' : 'Autre programme',
+                              _skipping && !_excluding
+                                  ? 'Choix en cours…'
+                                  : 'Autre programme',
+                            ),
+                          ),
+                        ),
+                      if (widget.channel)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Tooltip(
+                            message:
+                                'Décoche ce programme : il ne passera plus '
+                                'en Mode Télé',
+                            child: FilledButton.tonalIcon(
+                              onPressed: _skipping
+                                  ? null
+                                  : () => _skipProgram(exclude: true),
+                              icon: _skipping && _excluding
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.block),
+                              label: Text(
+                                _skipping && _excluding
+                                    ? 'Exclusion…'
+                                    : 'Exclure',
+                              ),
                             ),
                           ),
                         ),
@@ -1044,9 +1106,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.channel
-                        ? 'Ensuite sur la chaîne'
-                        : 'Épisode suivant',
+                    widget.channel ? 'Ensuite en Mode Télé' : 'Épisode suivant',
                     style: theme.textTheme.labelLarge,
                   ),
                   const SizedBox(height: 8),
