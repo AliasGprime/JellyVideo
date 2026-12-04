@@ -1,0 +1,26 @@
+import 'dart:io';
+
+import 'package:media_kit/media_kit.dart';
+
+/// Application Windows : la vidéo est lue par mpv (media_kit), qui lit
+/// presque tout tel quel (MKV, DTS, TrueHD, sous-titres PGS…).
+const bool isNativeApp = true;
+
+/// Nom de l'appareil montré dans Jellyfin.
+const String platformDeviceName = 'Application Windows';
+
+Future<void> platformInit() async {
+  MediaKit.ensureInitialized();
+}
+
+/// Texte de « serveur.txt » placé à côté de JellyVideo.exe (null : absent).
+Future<String?> readServerFileText() async {
+  try {
+    final dir = File(Platform.resolvedExecutable).parent.path;
+    final f = File('$dir${Platform.pathSeparator}serveur.txt');
+    if (!await f.exists()) return null;
+    return await f.readAsString();
+  } catch (_) {
+    return null;
+  }
+}

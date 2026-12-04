@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models.dart';
+import '../platform/platform.dart';
 import 'device_profile.dart';
 
 class JellyfinException implements Exception {
@@ -21,7 +22,7 @@ class JellyfinException implements Exception {
 class JellyfinClient {
   static const clientName = 'JellyVideo';
   static const clientVersion = '1.0.0';
-  static const deviceName = 'Navigateur web';
+  static const deviceName = platformDeviceName;
 
   /// Champs supplémentaires demandés pour les listes.
   static const _fields =

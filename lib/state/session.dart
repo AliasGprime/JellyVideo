@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/jellyfin_client.dart';
+import '../platform/platform.dart';
 
 /// Débits proposés pour la qualité de lecture (bits/s). null : original
 /// (le fichier est lu tel quel si le navigateur le permet).
@@ -87,24 +87,13 @@ class Session extends ChangeNotifier {
     return '${base.scheme}://${base.host}:8096';
   }
 
-  /// Lit « serveur.txt » à côté de la page. Les lignes vides et celles qui
-  /// commencent par # sont ignorées ; la première autre ligne doit être une
-  /// adresse http:// ou https://. Absent, vide ou invalide → null.
+  /// Lit « serveur.txt » à côté de la page (ou de JellyVideo.exe). Les
+  /// lignes vides et celles qui commencent par # sont ignorées ; la première
+  /// autre ligne doit être une adresse http:// ou https://. Absent, vide ou
+  /// invalide → null.
   static Future<String?> readServerFile() async {
-    try {
-      final uri = Uri.base
-          .resolve('serveur.txt')
-          .replace(
-            queryParameters: {
-              't': '${DateTime.now().millisecondsSinceEpoch}', // pas de cache
-            },
-          );
-      final res = await http.get(uri).timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return null;
-      return parseServerFile(res.body);
-    } catch (_) {
-      return null;
-    }
+    final text = await readServerFileText();
+    return text == null ? null : parseServerFile(text);
   }
 
   static String? parseServerFile(String text) {

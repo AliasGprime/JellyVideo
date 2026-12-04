@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'platform/platform.dart';
 import 'state/session.dart';
 import 'ui/home_screen.dart';
 import 'ui/login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await platformInit();
   final session = Session();
   await session.load();
   runApp(JellyVideoApp(session: session));

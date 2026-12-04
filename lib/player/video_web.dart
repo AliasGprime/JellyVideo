@@ -75,6 +75,12 @@ class VideoElement {
 
   Widget get view => HtmlElementView(viewType: viewType);
 
+  /// Le navigateur ne sait pas changer de piste dans un fichier : c'est le
+  /// serveur qui s'en charge.
+  bool get handlesTracks => false;
+  Future<void> selectAudio(int nth) async {}
+  Future<void> selectSubtitle(int nth) async {}
+
   /// Charge une source. [hls] : flux converti (playlist .m3u8).
   void load(String url, {required bool hls, Duration start = Duration.zero}) {
     _detach();

@@ -1,0 +1,38 @@
+JellyVideo pour Windows (version portable)
+==========================================
+
+Rien à installer : gardez ce dossier où vous voulez (disque, clé USB) et
+lancez JellyVideo.exe. Tous les fichiers du dossier sont nécessaires.
+
+Adresse du serveur
+------------------
+Au premier lancement, JellyVideo demande l'adresse de votre serveur
+Jellyfin. Pour ne plus avoir à la taper, placez à côté de JellyVideo.exe
+un fichier « serveur.txt » qui contient seulement cette adresse, par
+exemple :
+
+    http://mon-serveur:8096
+
+(Le même fichier que celui du site web convient.)
+
+Lecture
+-------
+Les vidéos sont lues telles quelles par le lecteur mpv : MKV, HEVC, AV1,
+son AC3, DTS ou TrueHD, sous-titres texte ou image (PGS, DVD). Le serveur
+n'a rien à convertir, sauf si vous choisissez une qualité plus basse que
+celle du fichier.
+
+Raccourcis : Espace (lecture/pause), ← → (10 s), ↑ ↓ (volume),
+F (plein écran), M (muet), Échap (sortir du plein écran / fermer).
+
+Réglages
+--------
+La connexion et les réglages (dont ceux du Mode Télé) sont gardés dans le
+dossier de l'utilisateur Windows (AppData), pas dans ce dossier.
+
+Licences
+--------
+JellyVideo utilise Flutter, media_kit et libmpv (mpv, FFmpeg), logiciels
+libres. Les licences des paquets Dart sont dans data\flutter_assets\NOTICES.
+mpv : https://mpv.io  —  FFmpeg : https://ffmpeg.org
+Binaires libmpv : https://github.com/media-kit/libmpv-win32-video-build

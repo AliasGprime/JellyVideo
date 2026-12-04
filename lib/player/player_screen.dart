@@ -10,7 +10,7 @@ import '../models.dart';
 import '../state/session.dart';
 import '../state/channel.dart';
 import 'subtitles.dart';
-import 'video_element.dart';
+import 'video.dart';
 
 /// Lecteur vidéo plein écran : reprise, sous-titres, pistes audio, qualité,
 /// épisode suivant.
@@ -135,7 +135,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         subtitleIndex: sub,
         // Le navigateur ne sait pas changer de piste audio dans un fichier :
         // une autre piste que celle par défaut passe par le serveur.
-        allowDirectPlay: !_forceTranscode && !_audioChanged(old),
+        allowDirectPlay:
+            !_forceTranscode && (_video.handlesTracks || !_audioChanged(old)),
       );
       if (!mounted) return;
       if (old != null && !old.directPlay) {
@@ -148,6 +149,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
       final url = _client.videoUrl(_item.id, info);
       _video.load(url, hls: !info.directPlay, start: at);
+      if (_tracksInPlayer) _applyTracksToPlayer();
       _pos = at;
       final ok = await _video.play();
       if (!mounted) return;
@@ -166,6 +168,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
         });
       }
     }
+  }
+
+  /// Application Windows en lecture directe : les pistes du fichier sont
+  /// choisies dans le lecteur, sans repasser par le serveur.
+  bool get _tracksInPlayer =>
+      _video.handlesTracks && (_info?.directPlay ?? false);
+
+  /// Rang (1 pour la première) d'une piste parmi celles du fichier.
+  int _nth(String type, int index) {
+    var n = 0;
+    for (final s in _info?.streams ?? const <MediaStream>[]) {
+      if (s.type != type || s.isExternal) continue;
+      n++;
+      if (s.index == index) return n;
+    }
+    return 0;
+  }
+
+  void _applyTracksToPlayer() {
+    final a = _audioIndex;
+    if (a != null && _nth('Audio', a) > 0) _video.selectAudio(_nth('Audio', a));
+    final s = _subtitleIndex >= 0 ? _streamAt(_subtitleIndex) : null;
+    _video.selectSubtitle(
+      s != null && !s.isExternal ? _nth('Subtitle', s.index) : 0,
+    );
   }
 
   bool _audioChanged(PlaybackInfo? info) {
@@ -194,6 +221,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (idx < 0 || info == null || _cueCache.containsKey(idx)) return;
     final s = _streamAt(idx);
     if (s == null || s.deliveryMethod == 'Encode') return;
+    // Sous-titres du fichier affichés par le lecteur (application Windows).
+    if (_tracksInPlayer && !s.isExternal) return;
     // La première fois, Jellyfin extrait les sous-titres du fichier (MKV) :
     // cela peut prendre une minute ou plus.
     setState(() => _subsLoading = true);
@@ -476,6 +505,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _pickAudio(int index) async {
     if (index == _audioIndex) return;
     _audioIndex = index;
+    if (_tracksInPlayer) {
+      _applyTracksToPlayer();
+      setState(() {});
+      _reportProgress();
+      return;
+    }
     await _start(_video.position);
   }
 
@@ -484,6 +519,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final old = _subtitleIndex >= 0 ? _streamAt(_subtitleIndex) : null;
     final s = index >= 0 ? _streamAt(index) : null;
     _subtitleIndex = index;
+    if (_tracksInPlayer) {
+      _applyTracksToPlayer();
+      setState(() {});
+      await _loadSubtitles();
+      _reportProgress();
+      return;
+    }
     // Les sous-titres image (et l'abandon de sous-titres incrustés)
     // demandent une nouvelle conversion au serveur.
     final burnNow = s != null && !s.isTextSubtitle;
@@ -527,7 +569,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (k == LogicalKeyboardKey.keyM) {
       if (e is KeyDownEvent) setState(() => _video.muted = !_video.muted);
     } else if (k == LogicalKeyboardKey.escape) {
-      if (!_fullscreen) _close();
+      _fullscreen ? exitFullscreen() : _close();
     } else {
       return KeyEventResult.ignored;
     }
@@ -1019,7 +1061,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               s.index,
               s.label,
               s.index == _subtitleIndex,
-              sub: s.isTextSubtitle ? null : 'Image : incrustés par le serveur',
+              sub: s.isTextSubtitle || _video.handlesTracks
+                  ? null
+                  : 'Image : incrustés par le serveur',
             ),
         ],
       ),
