@@ -18,6 +18,27 @@ class BrowserCaps {
   static final bool eac3 = _can('audio/mp4; codecs="ec-3"');
   static final bool flac = _can('audio/mp4; codecs="flac"');
   static final bool opus = _can('audio/webm; codecs="opus"');
+
+  // MKV lu directement (Chrome et Edge récents ; pas Firefox).
+  static bool _mkv(String codecs) =>
+      _can('video/x-matroska; codecs="$codecs"');
+  static final bool mkv = _mkv('avc1.640028, mp4a.40.2');
+  static List<String> get mkvVideo => [
+    if (_mkv('avc1.640028')) 'h264',
+    if (_mkv('hvc1.1.6.L120.90') || _mkv('hev1.1.6.L120.90')) 'hevc',
+    if (_mkv('av01.0.08M.08')) 'av1',
+    if (_mkv('vp09.00.10.08')) 'vp9',
+    if (_mkv('vp8')) 'vp8',
+  ];
+  static List<String> get mkvAudio => [
+    if (_mkv('avc1.640028, mp4a.40.2')) 'aac',
+    if (_mkv('avc1.640028, mp3')) 'mp3',
+    if (_mkv('avc1.640028, opus')) 'opus',
+    if (_mkv('avc1.640028, flac')) 'flac',
+    if (_mkv('avc1.640028, vorbis')) 'vorbis',
+    if (_mkv('avc1.640028, ac-3')) 'ac3',
+    if (_mkv('avc1.640028, ec-3')) 'eac3',
+  ];
 }
 
 /// Profil d'appareil envoyé à Jellyfin : il décide d'après lui si la vidéo
@@ -68,6 +89,13 @@ Map<String, dynamic> browserProfile({
         ].join(','),
         'AudioCodec': 'vorbis,opus',
       },
+      if (BrowserCaps.mkv)
+        {
+          'Container': 'mkv',
+          'Type': 'Video',
+          'VideoCodec': BrowserCaps.mkvVideo.join(','),
+          'AudioCodec': BrowserCaps.mkvAudio.join(','),
+        },
     ],
     'TranscodingProfiles': [
       {
