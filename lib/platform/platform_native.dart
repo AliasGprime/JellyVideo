@@ -2,6 +2,14 @@ import 'dart:io';
 
 import 'package:media_kit/media_kit.dart';
 
+import 'app_download.dart';
+
+export 'app_download.dart';
+
+/// Le bouton de téléchargement n'existe que sur le site web.
+Future<AppDownload?> fetchAppDownload() async => null;
+void startDownload(String url) {}
+
 /// Application Windows : la vidéo est lue par mpv (media_kit), qui lit
 /// presque tout tel quel (MKV, DTS, TrueHD, sous-titres PGS…).
 const bool isNativeApp = true;

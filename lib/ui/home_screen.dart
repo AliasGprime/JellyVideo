@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../platform/platform.dart';
 import '../state/session.dart';
 import 'layout.dart';
 import 'channel_tab.dart';
@@ -55,6 +56,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static const _count = 5;
 
+  /// Application Windows proposée sur le site (web seulement).
+  AppDownload? _download;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchAppDownload().then((d) {
+      if (mounted && d != null) setState(() => _download = d);
+    });
+  }
+
+  String get _downloadTip =>
+      'Télécharger JellyVideo pour Windows (${_download!.details})';
+
+  void _startDownload() => startDownload(_download!.url);
+
   void _selectTab(int i) {
     if (i == _tab) {
       // Re-cliquer l'onglet courant revient à sa page de départ.
@@ -78,10 +95,16 @@ class _HomeScreenState extends State<HomeScreen> {
     onSelected: (v) {
       if (v == 'settings') _openSettings();
       if (v == 'logout') _logout();
+      if (v == 'download') _startDownload();
     },
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: 'settings', child: Text('Paramètres')),
-      PopupMenuItem(value: 'logout', child: Text('Se déconnecter')),
+    itemBuilder: (_) => [
+      if (_download != null && !isWide(context))
+        PopupMenuItem(
+          value: 'download',
+          child: Text('Téléchargement (Windows ${_download!.version})'),
+        ),
+      const PopupMenuItem(value: 'settings', child: Text('Paramètres')),
+      const PopupMenuItem(value: 'logout', child: Text('Se déconnecter')),
     ],
   );
 
@@ -196,7 +219,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 alignment: Alignment.bottomCenter,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: _menuButton(),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_download != null) ...[
+                        extended
+                            ? Tooltip(
+                                message: _downloadTip,
+                                child: SizedBox(
+                                  width: 188,
+                                  child: OutlinedButton.icon(
+                                    onPressed: _startDownload,
+                                    icon: const Icon(Icons.download),
+                                    label: const Text('Téléchargement'),
+                                  ),
+                                ),
+                              )
+                            : IconButton.outlined(
+                                tooltip: _downloadTip,
+                                onPressed: _startDownload,
+                                icon: const Icon(Icons.download),
+                              ),
+                        const SizedBox(height: 8),
+                      ],
+                      _menuButton(),
+                    ],
+                  ),
                 ),
               ),
             ),
