@@ -52,6 +52,10 @@ class _ChannelTabState extends State<ChannelTab> {
 
   /// Liste des programmes affichée (cachée au départ).
   bool _showList = false;
+
+  /// Listes Séries et Films (fermées au départ).
+  bool _openSeries = false;
+  bool _openFilms = false;
   String _query = '';
 
   /// Liste des programmes, rechargée quand Films / Séries change.
@@ -151,12 +155,22 @@ class _ChannelTabState extends State<ChannelTab> {
             // collections comprises), chacune par ordre alphabétique.
             final series = shown.where((p) => p.isSeries).toList();
             final films = shown.where((p) => !p.isSeries).toList();
+            // Chaque liste s'ouvre d'un clic (ouvertes pendant une
+            // recherche).
+            final searching = q.isNotEmpty;
             final rows = <Object>[
               if (series.isNotEmpty) ...[
-                'Séries (${series.length})',
-                ...series,
+                _Section('Séries', series.length, Icons.tv, _openSeries, () {
+                  setState(() => _openSeries = !_openSeries);
+                }),
+                if (_openSeries || searching) ...series,
               ],
-              if (films.isNotEmpty) ...['Films (${films.length})', ...films],
+              if (films.isNotEmpty) ...[
+                _Section('Films', films.length, Icons.movie, _openFilms, () {
+                  setState(() => _openFilms = !_openFilms);
+                }),
+                if (_openFilms || searching) ...films,
+              ],
             ];
             return ListView.builder(
               padding: const EdgeInsets.all(24),
@@ -166,12 +180,21 @@ class _ChannelTabState extends State<ChannelTab> {
                 if (i == 1 + rows.length) return tail;
                 final row = rows[i - 1];
                 if (row is ChannelProgram) return _ProgramTile(program: row);
+                final sec = row as _Section;
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
-                  child: Text(
-                    row as String,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      leading: Icon(sec.icon),
+                      title: Text('${sec.title} (${sec.count})'),
+                      trailing: Icon(
+                        sec.open || searching
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                      ),
+                      onTap: sec.onTap,
                     ),
                   ),
                 );
@@ -411,6 +434,16 @@ class _ChannelTabState extends State<ChannelTab> {
       ],
     );
   }
+}
+
+/// Titre d'une des deux listes (Séries, Films), à cliquer pour l'ouvrir.
+class _Section {
+  final String title;
+  final int count;
+  final IconData icon;
+  final bool open;
+  final VoidCallback onTap;
+  const _Section(this.title, this.count, this.icon, this.open, this.onTap);
 }
 
 /// Une ligne de la liste : image, nom, genre et case à cocher.
