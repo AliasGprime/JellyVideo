@@ -222,7 +222,8 @@ class Session extends ChangeNotifier {
   // La chaîne ne touche pas au compte Jellyfin : ce qu'elle a montré et
   // où elle s'est arrêtée est gardé ici, dans le navigateur.
 
-  /// Films et épisodes vus en entier sur la chaîne.
+  /// Films et épisodes vus en entier sur la chaîne (versions avant 1.6,
+  /// sert seulement à retrouver où en était chaque programme).
   Set<String> get channelSeen =>
       (_prefs.getStringList(_k('channel.seen')) ?? const []).toSet();
 
@@ -249,19 +250,67 @@ class Session extends ChangeNotifier {
     await _prefs.setString(_k('channel.pos'), jsonEncode(m));
   }
 
-  /// Fin d'un film ou d'un épisode sur la chaîne.
+  /// Fin d'un film ou d'un épisode sur la chaîne : sa position est oubliée.
   Future<void> markChannelSeen(String itemId) async {
     final m = _channelPos..remove(itemId);
     await _prefs.setString(_k('channel.pos'), jsonEncode(m));
+  }
+
+  /// Épisode ou film suivant de chaque programme (clé du programme → id).
+  /// Absent : le programme commence au début.
+  Map<String, String> get channelNext {
+    final raw = _prefs.getString(_k('channel.next'));
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map).map(
+        (k, v) => MapEntry(k as String, v as String),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Programmes vus en entier sur la chaîne (« Vu »).
+  Set<String> get channelDone =>
+      (_prefs.getStringList(_k('channel.done')) ?? const []).toSet();
+
+  /// Le programme [key] reprendra à [itemId] (choix dans la liste, ou
+  /// épisode suivant après la fin d'un épisode).
+  Future<void> setChannelNext(String key, String itemId) async {
+    final m = channelNext..[key] = itemId;
+    await _prefs.setString(_k('channel.next'), jsonEncode(m));
     await _prefs.setStringList(
-      _k('channel.seen'),
-      (channelSeen..add(itemId)).toList(),
+      _k('channel.done'),
+      (channelDone..remove(key)).toList(),
     );
+    await _forgetCurrentOf(key, keep: itemId);
+    notifyListeners();
+  }
+
+  /// Marque le programme [key] comme vu en entier, ou le remet au
+  /// programme depuis le début.
+  Future<void> setChannelDone(String key, bool done) async {
+    final m = channelNext..remove(key);
+    await _prefs.setString(_k('channel.next'), jsonEncode(m));
+    final set = channelDone;
+    done ? set.add(key) : set.remove(key);
+    await _prefs.setStringList(_k('channel.done'), set.toList());
+    await _forgetCurrentOf(key);
+    notifyListeners();
+  }
+
+  /// Le programme en cours a changé de place : il ne reprend plus
+  /// l'ancien épisode.
+  Future<void> _forgetCurrentOf(String key, {String? keep}) async {
+    final cur = channelCurrent;
+    if (channelProgram == key && cur != null && cur != keep) {
+      await _prefs.remove(_k('channel.current'));
+    }
   }
 
   /// Oublie tout ce que la chaîne a montré.
   Future<void> resetChannel() async {
-    for (final n in ['seen', 'pos', 'current', 'program']) {
+    for (final n in ['seen', 'pos', 'current', 'program', 'next', 'done']) {
       await _prefs.remove(_k('channel.$n'));
     }
     notifyListeners();

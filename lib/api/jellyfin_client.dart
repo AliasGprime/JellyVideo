@@ -314,6 +314,9 @@ class JellyfinClient {
   Future<List<VItem>> unplayedSeries() =>
       _allItems({'IncludeItemTypes': 'Series', 'Filters': 'IsUnplayed'});
 
+  /// Toutes les séries, vues ou non.
+  Future<List<VItem>> allSeries() => _allItems({'IncludeItemTypes': 'Series'});
+
   /// Films pas encore vus (ou commencés).
   Future<List<VItem>> unplayedMovies() =>
       _allItems({'IncludeItemTypes': 'Movie', 'Filters': 'IsUnplayed'});

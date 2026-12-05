@@ -265,6 +265,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final waiting = _video.waiting;
     final fs = isFullscreen;
     final buffered = _video.bufferedEnd;
+    _checkStuckAtEnd(pos, paused);
     if (pos != _pos ||
         paused != _paused ||
         waiting != _waiting ||
@@ -282,6 +283,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _reportProgress();
         if (paused) _showControls(sticky: true);
       }
+    }
+  }
+
+  /// Certaines vidéos converties s'arrêtent une fraction de seconde avant
+  /// la fin sans jamais dire « terminé » : bloquée à la toute fin pendant
+  /// 3 secondes, la vidéo est considérée comme finie.
+  DateTime? _stuckSince;
+  void _checkStuckAtEnd(Duration pos, bool paused) {
+    final d = _duration;
+    final atEnd =
+        !paused &&
+        !_finished &&
+        d > Duration.zero &&
+        pos >= d - const Duration(seconds: 1) &&
+        pos == _pos;
+    if (!atEnd) {
+      _stuckSince = null;
+      return;
+    }
+    final since = _stuckSince ??= DateTime.now();
+    if (DateTime.now().difference(since) >= const Duration(seconds: 3)) {
+      _stuckSince = null;
+      _onEnded();
     }
   }
 
@@ -325,8 +349,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (info == null || _finished) return;
     _finished = true;
     if (widget.channel) {
-      // Vu sur la chaîne seulement : le compte n'est pas marqué.
-      await _session.markChannelSeen(_item.id);
+      // Vu sur la chaîne seulement : le compte n'est pas marqué. Le
+      // programme passera à l'épisode (ou au film) suivant.
+      try {
+        await Channel(_session).finished(_session.channelProgram, _item);
+      } catch (_) {}
     } else {
       // Fin atteinte : Jellyfin marque la vidéo comme vue.
       await _client.reportStopped(_item.id, info, _duration);

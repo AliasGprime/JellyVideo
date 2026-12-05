@@ -72,8 +72,8 @@ class _ChannelTabState extends State<ChannelTab> {
       builder: (ctx) => AlertDialog(
         title: const Text('Remettre le Mode Télé à zéro ?'),
         content: const Text(
-          "Le Mode Télé oublie ce qu'il vous a déjà montré et repart de là "
-          'où vous en êtes sur votre compte. Votre compte ne change pas, et '
+          "Le Mode Télé oublie ce qu'il vous a déjà montré : tous les "
+          'programmes repartent du début. Votre compte ne change pas, et '
           'les programmes décochés restent décochés.',
         ),
         actions: [
@@ -147,13 +147,34 @@ class _ChannelTabState extends State<ChannelTab> {
             } else {
               tail = const SizedBox.shrink();
             }
+            // Deux listes : les séries, puis les films (sagas et
+            // collections comprises), chacune par ordre alphabétique.
+            final series = shown.where((p) => p.isSeries).toList();
+            final films = shown.where((p) => !p.isSeries).toList();
+            final rows = <Object>[
+              if (series.isNotEmpty) ...[
+                'Séries (${series.length})',
+                ...series,
+              ],
+              if (films.isNotEmpty) ...['Films (${films.length})', ...films],
+            ];
             return ListView.builder(
               padding: const EdgeInsets.all(24),
-              itemCount: _showList ? 2 + shown.length : 1,
+              itemCount: _showList ? 2 + rows.length : 1,
               itemBuilder: (context, i) {
                 if (i == 0) return _header(context, s, all, shown);
-                if (i == 1 + shown.length) return tail;
-                return _ProgramTile(program: shown[i - 1]);
+                if (i == 1 + rows.length) return tail;
+                final row = rows[i - 1];
+                if (row is ChannelProgram) return _ProgramTile(program: row);
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+                  child: Text(
+                    row as String,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                );
               },
             );
           },
@@ -191,7 +212,7 @@ class _ChannelTabState extends State<ChannelTab> {
             Expanded(
               child: Text(
                 'Le Mode Télé choisit au hasard une série ou un film. Les '
-                "séries reprennent à l'épisode où vous en êtes, les sagas "
+                "séries passent dans l'ordre des épisodes, les sagas "
                 "suivent l'ordre des films. Si vous arrêtez en cours de "
                 'route, le Mode Télé reprend au même endroit la prochaine '
                 'fois, puis continue au hasard.\n\nLe Mode Télé ne change '
@@ -315,8 +336,9 @@ class _ChannelTabState extends State<ChannelTab> {
         ],
         const SizedBox(height: 8),
         Text(
-          'Seuls les films et les séries qui ne sont pas entièrement vus '
-          'passent en Mode Télé. Décochez ceux que vous ne voulez pas voir '
+          'Tous les films et toutes les séries du serveur peuvent passer, '
+          'même ceux déjà vus sur votre compte : le Mode Télé garde sa '
+          'propre progression. Décochez ceux que vous ne voulez pas voir '
           'passer. Les sagas et les collections comptent pour un seul '
           'programme.',
           style: theme.textTheme.bodySmall,
@@ -345,8 +367,11 @@ class _ChannelTabState extends State<ChannelTab> {
         if (_showList) ...[
           const SizedBox(height: 12),
           Text(
-            'Sous chaque programme, cochez les moments de la journée où il '
-            'peut passer : ${[for (var i = 0; i < 4; i++) '${Channel.slotNames[i]} (${Channel.slotHours[i]})'].join(', ')}. '
+            'Sous chaque programme, choisissez l\'épisode (ou le film) qui '
+            'passera la prochaine fois. « Vu » : le programme a été vu en '
+            'entier et ne passe plus ; appuyez dessus pour le remettre au '
+            'programme depuis le début. Cochez aussi les moments de la '
+            'journée où il peut passer : ${[for (var i = 0; i < 4; i++) '${Channel.slotNames[i]} (${Channel.slotHours[i]})'].join(', ')}. '
             'En ce moment : ${Channel.slotNames[Channel.slotOf(DateTime.now())]}. '
             "Si aucun programme coché n'est prévu pour ce moment, le Mode Télé "
             'choisit quand même parmi tous les programmes cochés.',
@@ -415,6 +440,8 @@ class _ProgramTile extends StatelessWidget {
         children: [
           Text(program.kind),
           const SizedBox(height: 4),
+          _Place(program: program),
+          const SizedBox(height: 4),
           // Moments de la journée où il peut passer.
           Wrap(
             spacing: 6,
@@ -440,6 +467,106 @@ class _ProgramTile extends StatelessWidget {
       ),
       isThreeLine: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+    );
+  }
+}
+
+/// Où en est le programme : bouton « Vu » et liste pour choisir l'épisode
+/// (ou le film d'une saga) qui passera la prochaine fois.
+class _Place extends StatelessWidget {
+  final ChannelProgram program;
+  const _Place({required this.program});
+
+  static String _label(VItem m, int i, bool series) {
+    if (series) {
+      final code = m.episodeCode;
+      return code.isEmpty ? m.name : '$code — ${m.name}';
+    }
+    final y = m.productionYear;
+    return '${i + 1}. ${m.name}${y == null ? '' : ' ($y)'}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    final key = program.key;
+    final done = s.channelDone.contains(key);
+    final theme = Theme.of(context);
+    final vu = FilterChip(
+      avatar: done ? null : const Icon(Icons.visibility_outlined, size: 16),
+      label: const Text('Vu'),
+      selected: done,
+      showCheckmark: true,
+      tooltip: done
+          ? 'Vu en entier. Appuyez pour le remettre au programme (depuis '
+                'le début).'
+          : 'Marquer comme vu en entier : il ne passera plus.',
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      labelStyle: theme.textTheme.labelSmall,
+      padding: EdgeInsets.zero,
+      onSelected: (v) => s.setChannelDone(key, v),
+    );
+    // La liste des épisodes est gardée en mémoire : relire la place à
+    // chaque changement ne coûte rien.
+    return FutureBuilder<ChannelPlace>(
+      future: Channel(s).placeOf(program),
+      builder: (context, snap) {
+        final place = snap.data;
+        if (place == null) {
+          return Row(
+            children: [
+              vu,
+              const SizedBox(width: 8),
+              Text(
+                snap.hasError ? 'Liste indisponible' : '…',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          );
+        }
+        final items = place.items;
+        Widget where;
+        if (items.length <= 1) {
+          // Film seul : rien à choisir.
+          where = Text(
+            done ? 'Vu en entier' : 'Pas encore vu',
+            style: theme.textTheme.bodySmall,
+          );
+        } else {
+          where = DropdownButton<int>(
+            value: place.finished ? null : place.index,
+            hint: Text('Vu en entier', style: theme.textTheme.bodySmall),
+            isExpanded: true,
+            isDense: true,
+            style: theme.textTheme.bodySmall,
+            menuMaxHeight: 420,
+            items: [
+              for (var i = 0; i < items.length; i++)
+                DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    _label(items[i], i, program.isSeries),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (i) {
+              if (i != null) s.setChannelNext(key, items[i].id);
+            },
+          );
+        }
+        return Row(
+          children: [
+            vu,
+            const SizedBox(width: 8),
+            if (items.length > 1)
+              Text('Prochain : ', style: theme.textTheme.bodySmall),
+            Flexible(child: where),
+          ],
+        );
+      },
     );
   }
 }

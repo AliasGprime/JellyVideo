@@ -20,10 +20,12 @@ class ChannelProgram {
 
   /// Nombre de films (0 pour une série).
   final int films;
-  final Future<VItem?> Function() nextItem;
+
+  /// Épisodes (sans les spéciaux) ou films, dans l'ordre où ils passent.
+  final Future<List<VItem>> Function() _load;
   const ChannelProgram(
     this.key,
-    this.nextItem, {
+    this._load, {
     required this.title,
     required this.kind,
     required this.item,
@@ -31,6 +33,33 @@ class ChannelProgram {
   });
 
   bool get isSeries => key.startsWith('series:');
+
+  /// Liste gardée quelques minutes (une requête au serveur par série).
+  static final _items = <String, (DateTime, Future<List<VItem>>)>{};
+
+  Future<List<VItem>> items() {
+    final c = _items[key];
+    if (c != null && DateTime.now().difference(c.$1).inMinutes < 5) {
+      return c.$2;
+    }
+    final f = _load();
+    _items[key] = (DateTime.now(), f);
+    f.catchError((_) {
+      _items.remove(key);
+      return <VItem>[];
+    });
+    return f;
+  }
+}
+
+/// Où en est un programme sur la chaîne : [items] dans l'ordre et la place
+/// de celui qui passera ([index] = items.length : vu en entier).
+class ChannelPlace {
+  final List<VItem> items;
+  final int index;
+  const ChannelPlace(this.items, this.index);
+  bool get finished => index >= items.length;
+  VItem? get next => finished ? null : items[index];
 }
 
 /// Chaîne de télévision personnelle : choisit au hasard une série ou un
@@ -57,13 +86,12 @@ class Channel {
       await session.setChannelCurrent(null);
       return null;
     }
+    if (prog != null && session.channelDone.contains(prog)) {
+      await session.setChannelCurrent(null);
+      return null;
+    }
     try {
-      final it = await _c.item(id);
-      if (_done(it)) {
-        await session.setChannelCurrent(null);
-        return null;
-      }
-      return it;
+      return await _c.item(id);
     } catch (_) {
       return null;
     }
@@ -87,15 +115,46 @@ class Channel {
     return 3;
   }
 
-  /// Déjà vu, sur le compte ou sur la chaîne.
-  bool _done(VItem m) => m.played || _seen.contains(m.id);
-  // Relu à chaque fois : les programmes en cache gardent cet objet.
-  Set<String> get _seen => session.channelSeen;
-
-  /// Où commencer [item] : là où la chaîne s'est arrêtée, sinon là où
-  /// vous en étiez sur le compte.
+  /// Où commencer [item] : là où la chaîne s'est arrêtée (le compte n'est
+  /// pas consulté : le Mode Télé a sa propre progression).
   static Duration startOf(Session session, VItem item) =>
-      session.channelPosition(item.id) ?? item.resumePosition;
+      session.channelPosition(item.id) ?? Duration.zero;
+
+  /// Où en est [p] sur la chaîne.
+  Future<ChannelPlace> placeOf(ChannelProgram p) async {
+    final items = await p.items();
+    if (session.channelDone.contains(p.key)) {
+      return ChannelPlace(items, items.length);
+    }
+    final ptr = session.channelNext[p.key];
+    if (ptr != null) {
+      final i = items.indexWhere((m) => m.id == ptr);
+      if (i >= 0) return ChannelPlace(items, i);
+    }
+    // Versions précédentes : après le dernier vu sur la chaîne.
+    final seen = session.channelSeen;
+    return ChannelPlace(
+      items,
+      items.lastIndexWhere((m) => seen.contains(m.id)) + 1,
+    );
+  }
+
+  /// [item] du programme [programKey] vient de finir : le programme passera
+  /// au suivant, ou devient « Vu » si c'était le dernier.
+  Future<void> finished(String? programKey, VItem item) async {
+    await session.markChannelSeen(item.id);
+    if (programKey == null) return;
+    final p = (await programs()).where((p) => p.key == programKey).firstOrNull;
+    if (p == null) return;
+    final items = await p.items();
+    final i = items.indexWhere((m) => m.id == item.id);
+    if (i < 0) return;
+    if (i + 1 < items.length) {
+      await session.setChannelNext(p.key, items[i + 1].id);
+    } else {
+      await session.setChannelDone(p.key, true);
+    }
+  }
 
   /// À regarder maintenant : ce qui est en cours, sinon un nouveau
   /// programme au hasard.
@@ -105,9 +164,10 @@ class Channel {
   /// possible) et le mémorise comme « en cours ».
   Future<VItem?> pickNext() async {
     final excluded = session.channelExcluded;
+    final done = session.channelDone;
     final checked = [
       for (final p in await this.programs())
-        if (!excluded.contains(p.key)) p,
+        if (!excluded.contains(p.key) && !done.contains(p.key)) p,
     ];
     if (checked.isEmpty) return null;
     // Programmes prévus à ce moment de la journée. S'il n'y en a aucun, la
@@ -141,7 +201,7 @@ class Channel {
     }
     // Quelques essais : un programme peut ne plus rien avoir à montrer.
     for (final p in tries) {
-      final item = await p.nextItem();
+      final item = (await placeOf(p)).next;
       if (item != null) {
         await session.setChannelCurrent(item.id, program: p.key);
         return item;
@@ -175,12 +235,17 @@ class Channel {
     final wantSeries = session.channelSeries || !wantMovies;
     final out = <ChannelProgram>[];
 
+    // Tout ce qui est sur le serveur, même déjà vu sur le compte : le Mode
+    // Télé a sa propre progression.
     if (wantSeries) {
-      for (final s in await _c.unplayedSeries()) {
+      for (final s in await _c.allSeries()) {
         out.add(
           ChannelProgram(
             'series:${s.id}',
-            () => _nextEpisode(s.id),
+            () async => [
+              for (final e in await _c.episodes(s.id))
+                if ((e.parentIndexNumber ?? 1) != 0) e,
+            ],
             title: s.name,
             kind: s.productionYear == null
                 ? 'Série'
@@ -192,11 +257,6 @@ class Channel {
     }
 
     if (wantMovies) {
-      final unplayed = await _c.unplayedMovies();
-      final unplayedIds = {
-        for (final m in unplayed)
-          if (!_seen.contains(m.id)) m.id,
-      };
       // Films rangés dans une collection : la collection devient un seul
       // programme, vue dans l'ordre de sortie.
       final inCollection = <String>{};
@@ -214,14 +274,11 @@ class Channel {
         final movies = contents[i];
         if (movies.isEmpty) continue;
         inCollection.addAll(movies.map((m) => m.id));
-        if (!movies.any((m) => unplayedIds.contains(m.id))) continue;
+        final id = collections[i].id;
         out.add(
           ChannelProgram(
-            'collection:${collections[i].id}',
-            () async =>
-                (await _c.collectionMovies(collections[i].id))
-                    .where((m) => !_done(m))
-                    .firstOrNull,
+            'collection:$id',
+            () => _c.collectionMovies(id),
             title: collections[i].name,
             kind: movies.length == 1
                 ? 'Collection · 1 film'
@@ -239,47 +296,23 @@ class Channel {
         sagas.putIfAbsent(sagaKey(m.name), () => []).add(m);
       }
       for (final e in sagas.entries) {
-        final films = e.value;
-        if (!films.any((m) => unplayedIds.contains(m.id))) continue;
-        if (films.length == 1) {
-          final film = films.first;
-          final id = film.id;
-          out.add(
-            ChannelProgram(
-              'movie:$id',
-              () async {
-                final m = await _c.item(id);
-                return _done(m) ? null : m;
-              },
-              title: film.name,
-              kind: film.productionYear == null
-                  ? 'Film'
-                  : 'Film · ${film.productionYear}',
-              item: film,
-              films: 1,
-            ),
-          );
-        } else {
-          films.sort(_byRelease);
-          final ids = films.map((m) => m.id).toList();
-          out.add(
-            ChannelProgram(
-              'saga:${e.key}',
-              () async {
-                // État « vu » à jour, dans l'ordre de sortie.
-                for (final id in ids) {
-                  final m = await _c.item(id);
-                  if (!_done(m)) return m;
-                }
-                return null;
-              },
-              title: films.first.name,
-              kind: 'Saga · ${films.length} films',
-              item: films.first,
-              films: films.length,
-            ),
-          );
-        }
+        final films = e.value..sort(_byRelease);
+        final single = films.length == 1;
+        final film = films.first;
+        out.add(
+          ChannelProgram(
+            single ? 'movie:${film.id}' : 'saga:${e.key}',
+            () async => films,
+            title: film.name,
+            kind: single
+                ? (film.productionYear == null
+                      ? 'Film'
+                      : 'Film · ${film.productionYear}')
+                : 'Saga · ${films.length} films',
+            item: film,
+            films: films.length,
+          ),
+        );
       }
     }
     out.sort((a, b) => _sortable(a.title).compareTo(_sortable(b.title)));
@@ -300,19 +333,5 @@ class Channel {
   static int _byRelease(VItem a, VItem b) {
     final y = (a.productionYear ?? 9999).compareTo(b.productionYear ?? 9999);
     return y != 0 ? y : a.name.compareTo(b.name);
-  }
-
-  /// Épisode où vous en êtes dans une série : celui qui suit le dernier
-  /// vu, sur le compte ou sur la chaîne (hors épisodes spéciaux).
-  Future<VItem?> _nextEpisode(String seriesId) async {
-    final eps = [
-      for (final e in await _c.episodes(seriesId))
-        if ((e.parentIndexNumber ?? 1) != 0) e,
-    ];
-    final last = eps.lastIndexWhere(_done);
-    for (final e in eps.skip(last + 1)) {
-      if (!_done(e)) return e;
-    }
-    return null;
   }
 }
