@@ -172,6 +172,8 @@ class _SeriesBodyState extends State<_SeriesBody> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 16),
+                      _SeriesTracks(seriesId: s.id),
                       const SizedBox(height: 20),
                       if (widget.seasons.length > 1)
                         Wrap(
@@ -343,6 +345,201 @@ class WideCardImage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Langue audio et sous-titres pour toute la série : appliqués à chaque
+/// épisode (les mêmes réglages que ceux choisis dans le lecteur).
+class _SeriesTracks extends StatefulWidget {
+  final String seriesId;
+  const _SeriesTracks({required this.seriesId});
+
+  @override
+  State<_SeriesTracks> createState() => _SeriesTracksState();
+}
+
+class _SeriesTracksState extends State<_SeriesTracks> {
+  late final Future<List<MediaStream>> _streams = context
+      .read<Session>()
+      .client!
+      .seriesStreams(widget.seriesId);
+
+  static const _names = {
+    'fra': 'Français',
+    'fre': 'Français',
+    'eng': 'Anglais',
+    'spa': 'Espagnol',
+    'deu': 'Allemand',
+    'ger': 'Allemand',
+    'ita': 'Italien',
+    'jpn': 'Japonais',
+    'por': 'Portugais',
+    'rus': 'Russe',
+    'nld': 'Néerlandais',
+    'dut': 'Néerlandais',
+    'chi': 'Chinois',
+    'zho': 'Chinois',
+    'kor': 'Coréen',
+    'ara': 'Arabe',
+    'pol': 'Polonais',
+    'swe': 'Suédois',
+    'dan': 'Danois',
+    'nor': 'Norvégien',
+    'fin': 'Finnois',
+    'tur': 'Turc',
+    'heb': 'Hébreu',
+    'hin': 'Hindi',
+  };
+
+  /// Nom affiché d'une piste : la langue, sinon son titre.
+  static String _name(MediaStream st) {
+    final l = st.language;
+    if (l != null && l != 'und') return _names[l] ?? l;
+    return st.displayTitle ?? st.title ?? 'Inconnue';
+  }
+
+  /// Clé d'une piste : la langue, sinon son titre.
+  static String _id(MediaStream st) {
+    final l = st.language;
+    return l != null && l != 'und' ? 'l:$l' : 't:${st.displayTitle ?? ''}';
+  }
+
+  Future<void> _save(Map<String, dynamic> Function(Map<String, dynamic>) f) {
+    final s = context.read<Session>();
+    final pref = Map<String, dynamic>.of(
+      s.trackPref(widget.seriesId) ?? const {},
+    );
+    final out = f(pref);
+    setState(() {});
+    return s.setTrackPref(widget.seriesId, out);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<Session>();
+    final theme = Theme.of(context);
+    return FutureBuilder<List<MediaStream>>(
+      future: _streams,
+      builder: (context, snap) {
+        final streams = snap.data;
+        if (streams == null) return const SizedBox.shrink();
+        // Une entrée par langue (et sous-titres forcés à part).
+        final audio = <String, String>{};
+        final subs = <String, String>{};
+        for (final st in streams) {
+          if (st.type == 'Audio') {
+            audio.putIfAbsent(_id(st), () => _name(st));
+          } else if (st.type == 'Subtitle') {
+            final key = '${_id(st)}|${st.isForced ? 1 : 0}';
+            subs.putIfAbsent(
+              key,
+              () => st.isForced ? '${_name(st)} (forcés)' : _name(st),
+            );
+          }
+        }
+        if (audio.length < 2 && subs.isEmpty) return const SizedBox.shrink();
+
+        final pref = s.trackPref(widget.seriesId) ?? const {};
+        String? keyOf(String? lang, String? title) => lang != null
+            ? 'l:$lang'
+            : title != null
+            ? 't:$title'
+            : null;
+        var audioValue = keyOf(pref['a'] as String?, pref['at'] as String?);
+        if (!audio.containsKey(audioValue)) audioValue = null;
+        String? subValue;
+        if (pref['s'] == 'off') {
+          subValue = 'off';
+        } else {
+          final k = keyOf(pref['s'] as String?, pref['st'] as String?);
+          if (k != null) {
+            final forced = pref['sf'] == true ? 1 : 0;
+            subValue = subs.containsKey('$k|$forced')
+                ? '$k|$forced'
+                : subs.keys.where((x) => x.startsWith('$k|')).firstOrNull;
+          }
+        }
+
+        Widget menu<T>({
+          required IconData icon,
+          required String label,
+          required T? value,
+          required List<DropdownMenuItem<T?>> items,
+          required ValueChanged<T?> onChanged,
+        }) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(width: 8),
+            Text('$label : ', style: theme.textTheme.bodyMedium),
+            DropdownButton<T?>(
+              value: value,
+              items: items,
+              onChanged: onChanged,
+            ),
+          ],
+        );
+
+        return Wrap(
+          spacing: 24,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (audio.length > 1)
+              menu<String>(
+                icon: Icons.music_note,
+                label: 'Audio',
+                value: audioValue,
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('Automatique'),
+                  ),
+                  for (final e in audio.entries)
+                    DropdownMenuItem(value: e.key, child: Text(e.value)),
+                ],
+                onChanged: (v) => _save((p) {
+                  p.remove('a');
+                  p.remove('at');
+                  if (v != null) {
+                    v.startsWith('l:')
+                        ? p['a'] = v.substring(2)
+                        : p['at'] = v.substring(2);
+                  }
+                  return p;
+                }),
+              ),
+            menu<String>(
+              icon: Icons.subtitles,
+              label: 'Sous-titres',
+              value: subValue,
+              items: [
+                const DropdownMenuItem(value: null, child: Text('Automatique')),
+                const DropdownMenuItem(value: 'off', child: Text('Aucun')),
+                for (final e in subs.entries)
+                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+              ],
+              onChanged: (v) => _save((p) {
+                p.remove('s');
+                p.remove('st');
+                p.remove('sf');
+                if (v == 'off') {
+                  p['s'] = 'off';
+                } else if (v != null) {
+                  final parts = v.split('|');
+                  final k = parts.first;
+                  k.startsWith('l:')
+                      ? p['s'] = k.substring(2)
+                      : p['st'] = k.substring(2);
+                  p['sf'] = parts.last == '1';
+                }
+                return p;
+              }),
+            ),
+          ],
+        );
+      },
     );
   }
 }

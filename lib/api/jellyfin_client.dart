@@ -359,6 +359,24 @@ class JellyfinClient {
     await _get('/Items/$id', {'userId': userId!}) as Map<String, dynamic>,
   );
 
+  /// Pistes audio et sous-titres des épisodes d'une série (les 40 premiers
+  /// suffisent à connaître les langues proposées).
+  Future<List<MediaStream>> seriesStreams(String seriesId) async {
+    final j = await _get('/Items', {
+      'userId': userId!,
+      'ParentId': seriesId,
+      'IncludeItemTypes': 'Episode',
+      'Recursive': 'true',
+      'Fields': 'MediaStreams',
+      'Limit': '40',
+    }) as Map<String, dynamic>;
+    return [
+      for (final it in (j['Items'] as List?) ?? const [])
+        for (final st in ((it as Map)['MediaStreams'] as List?) ?? const [])
+          MediaStream.fromJson(st as Map<String, dynamic>),
+    ];
+  }
+
   /// « Continuer à regarder » : vidéos commencées.
   Future<List<VItem>> resume({int limit = 24}) async => _page(
     await _get('/UserItems/Resume', {
