@@ -473,6 +473,25 @@ class JellyfinClient {
   /// Demande au serveur comment lire la vidéo dans ce navigateur. Si le
   /// fichier est lisible tel quel : lecture directe ; sinon le serveur le
   /// convertit (HLS) selon le débit maximal et les pistes choisies.
+  /// Le serveur renvoie parfois l'adresse de conversion avec les pistes de
+  /// la demande précédente : les pistes demandées y sont remises.
+  static String? _withTracks(String? url, int? audio, int? subtitle) {
+    if (url == null || (audio == null && subtitle == null)) return url;
+    final u = Uri.parse(url);
+    final q = Map<String, String>.of(u.queryParameters);
+    if (audio != null) q['AudioStreamIndex'] = '$audio';
+    if (subtitle != null) {
+      if (subtitle >= 0) {
+        q['SubtitleStreamIndex'] = '$subtitle';
+      } else if (q['SubtitleMethod'] == 'Encode') {
+        // Aucun sous-titre : rien à incruster.
+        q.remove('SubtitleStreamIndex');
+        q.remove('SubtitleMethod');
+      }
+    }
+    return u.replace(queryParameters: q).toString();
+  }
+
   Future<PlaybackInfo> playbackInfo(
     String itemId, {
     int? maxBitrate,
@@ -516,7 +535,11 @@ class JellyfinClient {
     final streams = ((src['MediaStreams'] as List?) ?? const [])
         .map((e) => MediaStream.fromJson(e as Map<String, dynamic>))
         .toList();
-    final transcoding = src['TranscodingUrl'] as String?;
+    final transcoding = _withTracks(
+      src['TranscodingUrl'] as String?,
+      audioIndex,
+      subtitleIndex,
+    );
     final direct =
         transcoding == null &&
         (src['SupportsDirectPlay'] == true ||

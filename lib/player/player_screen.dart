@@ -148,6 +148,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
             !(_video.handlesTracks && info.directPlay)) {
           return await _start(at);
         }
+        // Sans piste demandée, le serveur peut annoncer une piste audio
+        // « par défaut » mais en convertir une autre : on redemande alors
+        // la bonne piste, pour entendre celle qui est cochée.
+        final sent = _sentAudioIndex(info);
+        final browserWrong =
+            info.directPlay && !_video.handlesTracks && _audioChanged(info);
+        if (browserWrong ||
+            (sent != null && _audioIndex != null && sent != _audioIndex)) {
+          return await _start(at);
+        }
       }
       final url = _client.videoUrl(_item.id, info);
       _video.load(url, hls: !info.directPlay, start: at);
@@ -170,6 +180,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         });
       }
     }
+  }
+
+  /// Piste audio que le serveur convertit vraiment (null : lecture
+  /// directe ou inconnue).
+  static int? _sentAudioIndex(PlaybackInfo info) {
+    final url = info.transcodingUrl;
+    if (info.directPlay || url == null) return null;
+    final m = RegExp(r'[?&]AudioStreamIndex=(\d+)').firstMatch(url);
+    return m == null ? null : int.tryParse(m.group(1)!);
   }
 
   /// Clé des langues gardées : la série pour un épisode, sinon la vidéo.
@@ -252,11 +271,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  /// Vrai si la piste voulue n'est pas celle que le navigateur jouerait
+  /// lui-même : la première piste audio du fichier marquée « par défaut »
+  /// (le navigateur ne sait pas en changer).
   bool _audioChanged(PlaybackInfo? info) {
     final a = _audioIndex;
-    if (a == null) return false;
-    final def = (info ?? _info)?.defaultAudioIndex;
-    return def != null && a != def;
+    final i = info ?? _info;
+    if (a == null || i == null) return false;
+    final audio = [
+      for (final st in i.streams)
+        if (st.type == 'Audio' && !st.isExternal) st,
+    ];
+    if (audio.isEmpty) return false;
+    final played = audio.where((st) => st.isDefault).firstOrNull ?? audio.first;
+    return a != played.index;
   }
 
   MediaStream? _streamAt(int index) {
@@ -445,6 +473,78 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else {
       _close();
     }
+  }
+
+  /// 30 dernières secondes d'un épisode (ou d'un programme en Mode
+  /// Télé) : petite fenêtre pour passer tout de suite à la suite, sans
+  /// attendre la fin du générique.
+  bool _skipEndClosed = false;
+  bool get _showSkipEnd {
+    if (_finished || _loading || _error != null || _skipEndClosed) {
+      return false;
+    }
+    if (!widget.channel && !(_item.isEpisode && _session.autoNext)) {
+      return false;
+    }
+    final d = _duration;
+    if (d < const Duration(minutes: 2)) return false;
+    final left = d - _pos;
+    return left > Duration.zero && left <= const Duration(seconds: 30);
+  }
+
+  Widget _skipEndCard(BuildContext context) {
+    final left = (_duration - _pos).inSeconds;
+    final theme = Theme.of(context);
+    return Positioned(
+      right: 24,
+      bottom: 110,
+      child: Card(
+        color: Colors.black.withValues(alpha: 0.85),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 4, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.channel
+                        ? 'Passer au programme suivant ?'
+                        : "Passer à l'épisode suivant ?",
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Fermer',
+                    iconSize: 18,
+                    color: Colors.white70,
+                    onPressed: () => setState(() => _skipEndClosed = true),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: FilledButton.icon(
+                  // Comme si la vidéo était finie : vue, puis la suite.
+                  onPressed: () => _onEnded(),
+                  icon: const Icon(Icons.skip_next),
+                  label: Text(
+                    widget.channel
+                        ? 'Programme suivant ($left s)'
+                        : 'Épisode suivant ($left s)',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// Remplacé par la vidéo suivante : le plein écran est gardé.
@@ -714,6 +814,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
               _controlsLayer(context),
+              if (_showSkipEnd) _skipEndCard(context),
               if (_error != null) _errorLayer(context),
             ],
           ),
