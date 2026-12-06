@@ -83,6 +83,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       const Duration(seconds: 10),
       (_) => _reportProgress(),
     );
+    _video.volume = _session.playerVolume;
+    _video.muted = _session.playerMuted;
     _start(widget.start, initial: true);
     _showControls();
   }
@@ -652,8 +654,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _setVolume(double v) {
     _video.volume = v;
     if (v > 0 && _video.muted) _video.muted = false;
+    _saveVolume();
     setState(() {});
   }
+
+  void _toggleMute() {
+    setState(() => _video.muted = !_video.muted);
+    _saveVolume();
+  }
+
+  /// Volume gardé d'une vidéo à l'autre (et entre les visites).
+  void _saveVolume() =>
+      _session.setPlayerVolume(_video.volume.clamp(0.0, 1.0), _video.muted);
 
   /// Molette vers le haut : plus fort ; vers le bas : moins fort (5 %).
   void _onVolumeWheel(PointerSignalEvent e) {
@@ -735,7 +747,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (k == LogicalKeyboardKey.keyF) {
       if (e is KeyDownEvent) toggleFullscreen();
     } else if (k == LogicalKeyboardKey.keyM) {
-      if (e is KeyDownEvent) setState(() => _video.muted = !_video.muted);
+      if (e is KeyDownEvent) _toggleMute();
     } else if (k == LogicalKeyboardKey.escape) {
       _fullscreen ? exitFullscreen() : _close();
     } else {
@@ -1118,8 +1130,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 ? 'Activer le son (M)'
                                 : 'Couper le son (M)',
                             color: white,
-                            onPressed: () =>
-                                setState(() => _video.muted = !_video.muted),
+                            onPressed: () => _toggleMute(),
                             icon: Icon(
                               _video.muted || _video.volume == 0
                                   ? Icons.volume_off

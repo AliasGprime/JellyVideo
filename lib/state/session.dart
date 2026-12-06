@@ -209,6 +209,16 @@ class Session extends ChangeNotifier {
     await _prefs.setString(_k('tracks'), jsonEncode(all));
   }
 
+  /// Volume du lecteur (0 à 1) et son coupé, gardés d'une vidéo à l'autre.
+  double get playerVolume =>
+      (_prefs.getDouble('playerVolume') ?? 1.0).clamp(0.0, 1.0);
+  bool get playerMuted => _prefs.getBool('playerMuted') ?? false;
+
+  Future<void> setPlayerVolume(double volume, bool muted) async {
+    await _prefs.setDouble('playerVolume', volume);
+    await _prefs.setBool('playerMuted', muted);
+  }
+
   /// Taille des sous-titres (1 = normale).
   double get subtitleScale => _prefs.getDouble(_k('subsScale')) ?? 1.0;
 
