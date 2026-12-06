@@ -53,8 +53,7 @@ class SettingsScreen extends StatelessWidget {
                 secondary: const Icon(Icons.skip_next),
                 title: const Text('Épisode suivant automatique'),
                 subtitle: const Text(
-                  'À la fin d\'un épisode, le suivant démarre après un compte '
-                  'à rebours de 10 secondes.',
+                  'À la fin d\'un épisode, le suivant démarre tout de suite.',
                 ),
                 value: s.autoNext,
                 onChanged: s.setAutoNext,

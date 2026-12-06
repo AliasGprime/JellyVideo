@@ -73,11 +73,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _reportedStart = false;
   bool _finished = false;
 
-  /// Fin d'un épisode : épisode suivant et compte à rebours.
-  VItem? _next;
-  int _countdown = 0;
-  Timer? _countdownTimer;
-
   @override
   void initState() {
     super.initState();
@@ -97,7 +92,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _tick?.cancel();
     _hideTimer?.cancel();
     _reportTimer?.cancel();
-    _countdownTimer?.cancel();
     final info = _info;
     if (info != null && !_finished) {
       if (widget.channel) {
@@ -443,36 +437,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
           if (mounted) _close();
           return;
         }
-        _startCountdown(next);
+        // L'épisode suivant démarre tout de suite.
+        _replaceWith(next);
       } catch (_) {
         if (mounted) _close();
       }
     } else {
       _close();
     }
-  }
-
-  /// Compte à rebours de 10 s avant [next].
-  void _startCountdown(VItem next) {
-    setState(() {
-      _next = next;
-      _countdown = 10;
-    });
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return t.cancel();
-      setState(() => _countdown--);
-      if (_countdown <= 0) {
-        t.cancel();
-        _playNext();
-      }
-    });
-  }
-
-  void _playNext() {
-    final n = _next;
-    if (n == null) return;
-    _countdownTimer?.cancel();
-    _replaceWith(n);
   }
 
   /// Remplacé par la vidéo suivante : le plein écran est gardé.
@@ -743,7 +715,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               _controlsLayer(context),
               if (_error != null) _errorLayer(context),
-              if (_next != null) _nextLayer(context),
             ],
           ),
         ),
@@ -1229,64 +1200,4 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
     ),
   );
-
-  Widget _nextLayer(BuildContext context) {
-    final n = _next!;
-    final theme = Theme.of(context);
-    return ColoredBox(
-      color: Colors.black87,
-      child: Center(
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.channel ? 'Ensuite en Mode Télé' : 'Épisode suivant',
-                    style: theme.textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    n.isEpisode
-                        ? [
-                            if (widget.channel) n.seriesName ?? '',
-                            n.episodeCode,
-                            n.name,
-                          ].where((x) => x.isNotEmpty).join(' — ')
-                        : n.name,
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  LinearProgressIndicator(value: _countdown / 10),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          _countdownTimer?.cancel();
-                          _close();
-                        },
-                        child: const Text('Fermer'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: _playNext,
-                        icon: const Icon(Icons.skip_next),
-                        label: Text('Lire maintenant ($_countdown)'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
