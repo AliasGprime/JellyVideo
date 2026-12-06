@@ -326,6 +326,34 @@ class JellyfinClient {
   Future<List<VItem>> allCollections() =>
       _allItems({'IncludeItemTypes': 'BoxSet'});
 
+  /// Pause publicitaire : [count] vidéos au hasard de la bibliothèque
+  /// « Publicités » du serveur (liste vide s'il n'y en a pas).
+  Future<List<VItem>> randomAds(int count) async {
+    final views = await _get('/UserViews', {'userId': userId!});
+    final ads = ((views as Map<String, dynamic>)['Items'] as List? ?? const [])
+        .cast<Map<String, dynamic>>()
+        .where(
+          (v) => RegExp(
+            r'^publicit[ée]s?$',
+            caseSensitive: false,
+          ).hasMatch(((v['Name'] as String?) ?? '').trim()),
+        )
+        .firstOrNull;
+    if (ads == null) return const [];
+    return _page(
+      await _get('/Items', {
+        'userId': userId!,
+        'ParentId': ads['Id'] as String,
+        'Recursive': 'true',
+        'IsFolder': 'false',
+        'MediaTypes': 'Video',
+        'Fields': _fields,
+        'SortBy': 'Random',
+        'Limit': '$count',
+      }),
+    ).items;
+  }
+
   /// Films d'une collection, dans l'ordre de sortie.
   Future<List<VItem>> collectionMovies(String collectionId) async => _page(
     await _get('/Items', {

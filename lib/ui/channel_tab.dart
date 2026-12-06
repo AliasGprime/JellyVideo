@@ -324,6 +324,19 @@ class _ChannelTabState extends State<ChannelTab> {
               onSelected: (v) =>
                   (v || s.channelMovies) ? s.setChannelKinds(series: v) : null,
             ),
+            // Pauses de 2 ou 3 pubs (bibliothèque « Publicités » du serveur)
+            // entre les programmes ; rien n'est ajouté à la liste.
+            Tooltip(
+              message:
+                  'Entre deux programmes, 2 ou 3 pubs au hasard de la '
+                  'bibliothèque « Publicités »',
+              child: FilterChip(
+                avatar: const Icon(Icons.campaign, size: 18),
+                label: const Text('Publicités'),
+                selected: s.channelAds,
+                onSelected: s.setChannelAds,
+              ),
+            ),
           ],
         ),
         if (s.channelMovies && s.channelSeries) ...[

@@ -415,6 +415,14 @@ class Session extends ChangeNotifier {
   bool get channelMovies => _prefs.getBool(_k('channel.movies')) ?? true;
   bool get channelSeries => _prefs.getBool(_k('channel.series')) ?? true;
 
+  /// Fausses pauses publicitaires entre les programmes (décoché au départ).
+  bool get channelAds => _prefs.getBool(_k('channel.ads')) ?? false;
+
+  Future<void> setChannelAds(bool v) async {
+    await _prefs.setBool(_k('channel.ads'), v);
+    notifyListeners();
+  }
+
   Future<void> setChannelKinds({bool? movies, bool? series}) async {
     if (movies != null) await _prefs.setBool(_k('channel.movies'), movies);
     if (series != null) await _prefs.setBool(_k('channel.series'), series);

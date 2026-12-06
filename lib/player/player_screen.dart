@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -23,11 +24,16 @@ class PlayerScreen extends StatefulWidget {
   /// Lecture lancée par la chaîne : à la fin, un autre programme est
   /// choisi au hasard et démarre tout seul.
   final bool channel;
+
+  /// Mode Télé, pause publicitaire : ce qui passe après cette pub (les
+  /// autres pubs, puis le programme). Vide : ce n'est pas une pub.
+  final List<VItem> then;
   const PlayerScreen({
     super.key,
     required this.item,
     this.start = Duration.zero,
     this.channel = false,
+    this.then = const [],
   });
 
   @override
@@ -99,7 +105,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _reportTimer?.cancel();
     final info = _info;
     if (info != null && !_finished) {
-      if (widget.channel) {
+      if (_isAd) {
+        // Une pub ne garde pas sa position.
+      } else if (widget.channel) {
         _saveChannelPosition();
       } else {
         _client.reportStopped(_item.id, info, _video.position);
@@ -402,6 +410,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Chaîne : rien n'est signalé au serveur (le compte ne bouge pas), la
   /// position est gardée dans le navigateur.
   void _saveChannelPosition() {
+    if (_isAd) return;
     final pos = _video.position;
     if (_loading || pos < const Duration(seconds: 1)) return;
     _session.setChannelPosition(_item.id, pos);
@@ -438,6 +447,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final info = _info;
     if (info == null || _finished) return;
     _finished = true;
+    if (_isAd) {
+      // Pub suivante, ou le programme une fois la pause finie.
+      _replaceWith(widget.then.first, then: widget.then.sublist(1));
+      return;
+    }
     if (widget.channel) {
       // Vu sur la chaîne seulement : le compte n'est pas marqué. Le
       // programme passera à l'épisode (ou au film) suivant.
@@ -456,8 +470,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final next = await Channel(_session).pickNext();
         if (!mounted) return;
         if (next == null) return _close();
-        // Comme à la télé : le programme suivant démarre tout de suite.
-        _replaceWith(next);
+        // Comme à la télé : le programme suivant démarre tout de suite,
+        // après une petite pause publicitaire si elle est cochée.
+        final ads = await _adBreak();
+        if (!mounted) return;
+        if (ads.isEmpty) return _replaceWith(next);
+        _replaceWith(ads.first, then: [...ads.skip(1), next]);
       } catch (_) {
         if (mounted) _close();
       }
@@ -488,6 +506,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_finished || _loading || _error != null || _skipEndClosed) {
       return false;
     }
+    if (_isAd) return false;
     if (!widget.channel && !(_item.isEpisode && _session.autoNext)) {
       return false;
     }
@@ -555,19 +574,45 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Remplacé par la vidéo suivante : le plein écran est gardé.
   bool _keepFullscreen = false;
 
-  void _replaceWith(VItem n) {
+  void _replaceWith(VItem n, {List<VItem> then = const []}) {
     _keepFullscreen = true;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => PlayerScreen(
           item: n,
-          // La chaîne reprend chaque programme là où il en était.
-          start: widget.channel ? Channel.startOf(_session, n) : Duration.zero,
+          // La chaîne reprend chaque programme là où il en était (une pub
+          // part toujours du début).
+          start: widget.channel && then.isEmpty
+              ? Channel.startOf(_session, n)
+              : Duration.zero,
           channel: widget.channel,
+          then: then,
         ),
       ),
     );
+  }
+
+  /// Cette vidéo est une pub de la pause publicitaire.
+  bool get _isAd => widget.then.isNotEmpty;
+
+  static final _rand = Random();
+
+  /// 2 ou 3 pubs au hasard, si « Publicités » est coché en Mode Télé.
+  Future<List<VItem>> _adBreak() async {
+    if (!_session.channelAds) return const [];
+    try {
+      return await _client.randomAds(2 + _rand.nextInt(2));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Passe les pubs qui restent : le programme démarre tout de suite.
+  void _skipAds() {
+    if (_finished) return;
+    _finished = true;
+    _replaceWith(widget.then.last);
   }
 
   /// Chaîne : passe à un autre programme tout de suite. Celui-ci garde sa
@@ -804,7 +849,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return _item.name;
   }
 
-  String? get _subtitle => _item.isEpisode ? _item.name : null;
+  String? get _subtitle => _isAd
+      ? 'Publicité'
+      : _item.isEpisode
+      ? _item.name
+      : null;
 
   @override
   Widget build(BuildContext context) {
@@ -988,7 +1037,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ],
                         ),
                       ),
-                      if (widget.channel)
+                      if (_isAd)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilledButton.tonalIcon(
+                            onPressed: _skipAds,
+                            icon: const Icon(Icons.skip_next),
+                            label: const Text('Passer la pub'),
+                          ),
+                        ),
+                      if (widget.channel && !_isAd)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: FilledButton.tonalIcon(
@@ -1009,7 +1067,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           ),
                         ),
-                      if (widget.channel)
+                      if (widget.channel && !_isAd)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: Tooltip(
