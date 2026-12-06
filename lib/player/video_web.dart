@@ -179,6 +179,12 @@ class VideoElement {
   }
 
   /// En attente de données (le serveur prépare la suite).
+  /// Proportions de l'image (largeur / hauteur), une fois connues.
+  double? get aspect {
+    final w = el.videoWidth, h = el.videoHeight;
+    return w > 0 && h > 0 ? w / h : null;
+  }
+
   bool get waiting => !el.paused && el.readyState < 3;
 
   double get volume => el.volume;
@@ -205,7 +211,7 @@ class VideoElement {
   static void _addBulgeFilter() {
     if (_bulgeAdded) return;
     _bulgeAdded = true;
-    const n = 256, curve = 0.12, scale = 0.26;
+    const n = 256, curve = crtCurve, scale = 0.26;
     final px = Uint8ClampedList(n * n * 4);
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {

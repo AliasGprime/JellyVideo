@@ -125,6 +125,12 @@ class VideoElement {
   }
 
   /// En attente de données.
+  /// Proportions de l'image (largeur / hauteur), une fois connues.
+  double? get aspect {
+    final w = _player.state.width, h = _player.state.height;
+    return w != null && h != null && w > 0 && h > 0 ? w / h : null;
+  }
+
   bool get waiting => _player.state.buffering;
 
   double get volume => _volume;
@@ -160,12 +166,13 @@ class VideoElement {
 
   /// Chaque point va chercher l'image un peu plus loin du centre, d'autant
   /// plus qu'il est près des coins (même courbe que dans le navigateur).
-  static const _bulgeGlsl = '''//!HOOK MAIN
+  static const _bulgeGlsl =
+      '''//!HOOK MAIN
 //!BIND HOOKED
 //!DESC JellyVideo CRT
 vec4 hook() {
     vec2 c = HOOKED_pos * 2.0 - 1.0;
-    c *= 1.0 + 0.12 * dot(c, c);
+    c *= 1.0 + $crtCurve * dot(c, c);
     vec2 p = c * 0.5 + 0.5;
     if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0)
         return vec4(0.0, 0.0, 0.0, 1.0);

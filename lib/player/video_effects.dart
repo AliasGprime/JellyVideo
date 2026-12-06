@@ -113,11 +113,25 @@ class _VideoEffectLayerState extends State<VideoEffectLayer>
     return IgnorePointer(
       child: switch (widget.effect) {
         VideoEffect.none => const SizedBox.shrink(),
+        // Tout est découpé selon l'image bombée : autour, c'est noir.
         VideoEffect.crt => Stack(
           fit: StackFit.expand,
           children: [
-            const RepaintBoundary(child: CustomPaint(painter: _CrtStatic())),
-            RepaintBoundary(child: CustomPaint(painter: _CrtMoving(_time))),
+            ClipPath(
+              clipper: const _TubeClipper(),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const RepaintBoundary(
+                    child: CustomPaint(painter: _CrtStatic()),
+                  ),
+                  RepaintBoundary(
+                    child: CustomPaint(painter: _CrtMoving(_time)),
+                  ),
+                ],
+              ),
+            ),
+            const RepaintBoundary(child: CustomPaint(painter: _TubeFrame())),
           ],
         ),
         VideoEffect.vhs => Stack(
@@ -196,17 +210,71 @@ class _CrtStatic extends CustomPainter {
           stops: [0, 0.45, 1],
         ).createShader(rect),
     );
-    // Coins arrondis de l'écran.
-    final r = min(w, h) * 0.08;
-    final frame = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(rect)
-      ..addRRect(RRect.fromRectAndRadius(rect.deflate(2), Radius.circular(r)));
-    canvas.drawPath(frame, Paint()..color = Colors.black);
   }
 
   @override
   bool shouldRepaint(_CrtStatic old) => false;
+}
+
+/// Courbure de l'écran, la même que celle donnée à l'image (filtre du
+/// navigateur et programme de mpv sur Windows).
+const crtCurve = 0.12;
+
+/// Contour de l'image bombée. L'image est lue au point c·(1 + k·|c|²) :
+/// on suit le bord de l'image d'origine et on cherche, pour chaque point,
+/// où il se retrouve à l'écran.
+Path _tubePath(Size size) {
+  Offset place(double sx, double sy) {
+    final rho = sqrt(sx * sx + sy * sy);
+    var r = rho;
+    for (var i = 0; i < 8; i++) {
+      r -= (r + crtCurve * r * r * r - rho) / (1 + 3 * crtCurve * r * r);
+    }
+    final f = r / rho;
+    return Offset(
+      (sx * f + 1) / 2 * size.width,
+      (sy * f + 1) / 2 * size.height,
+    );
+  }
+
+  // Le contour passe 6 pixels à l'intérieur de l'image : le bord de
+  // l'image déformée n'est jamais exact au pixel près (arrondis du filtre,
+  // proportions de la vidéo), et l'effet ne doit pas déborder.
+  final ex = 1 - 12 / size.width, ey = 1 - 12 / size.height;
+  const n = 48;
+  return Path()..addPolygon([
+    for (var i = 0; i < n; i++) place(ex * (-1 + 2 * i / n), -ey),
+    for (var i = 0; i < n; i++) place(ex, ey * (-1 + 2 * i / n)),
+    for (var i = 0; i < n; i++) place(ex * (1 - 2 * i / n), ey),
+    for (var i = 0; i < n; i++) place(-ex, ey * (1 - 2 * i / n)),
+  ], true);
+}
+
+class _TubeClipper extends CustomClipper<Path> {
+  const _TubeClipper();
+
+  @override
+  Path getClip(Size size) => _tubePath(size);
+
+  @override
+  bool shouldReclip(_TubeClipper old) => false;
+}
+
+/// Noir tout autour de l'image bombée.
+class _TubeFrame extends CustomPainter {
+  const _TubeFrame();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frame = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addPath(_tubePath(size), Offset.zero);
+    canvas.drawPath(frame, Paint()..color = Colors.black);
+  }
+
+  @override
+  bool shouldRepaint(_TubeFrame old) => false;
 }
 
 /// Scintillement et bande lumineuse qui défile lentement.

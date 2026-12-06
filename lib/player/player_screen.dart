@@ -674,9 +674,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// dans le navigateur, le filtre est posé sur la vidéo elle-même).
   Widget _effectView() {
     final m = isNativeApp ? _effect.colorMatrix : null;
-    return m == null
-        ? _video.view
-        : ColorFiltered(colorFilter: ColorFilter.matrix(m), child: _video.view);
+    return _fitPicture(
+      m == null
+          ? _video.view
+          : ColorFiltered(
+              colorFilter: ColorFilter.matrix(m),
+              child: _video.view,
+            ),
+    );
+  }
+
+  /// Mode CRT : l'effet ne couvre que l'image, pas les bandes noires
+  /// autour (une série en 4:3 sur un écran large, par exemple).
+  Widget _fitPicture(Widget child) {
+    final a = _video.aspect;
+    if (_effect != VideoEffect.crt || a == null) return child;
+    return Center(
+      child: AspectRatio(aspectRatio: a, child: child),
+    );
   }
 
   void _toggleMute() {
@@ -806,12 +821,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
             fit: StackFit.expand,
             children: [
               _effectView(),
-              VideoEffectLayer(
-                // Nouvel effet : nouvelle animation (« PLAY ► » réaffiché).
-                key: ValueKey(_effect),
-                effect: _effect,
-                position: () => _pos,
-                paused: _paused,
+              _fitPicture(
+                VideoEffectLayer(
+                  // Nouvel effet : nouvelle animation (« PLAY ► » réaffiché).
+                  key: ValueKey(_effect),
+                  effect: _effect,
+                  position: () => _pos,
+                  paused: _paused,
+                ),
               ),
               // Capte les clics (la vidéo elle-même ne les reçoit pas).
               GestureDetector(
