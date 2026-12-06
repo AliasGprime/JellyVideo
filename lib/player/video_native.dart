@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
+import 'video_effects.dart';
 
 /// Lecteur de l'application Windows : mpv (media_kit). Il lit les fichiers
 /// tels quels (MKV, HEVC, DTS, TrueHD…) et affiche lui-même les pistes
@@ -131,6 +134,45 @@ class VideoElement {
   }
 
   bool get muted => _muted;
+
+  /// Effet visuel. Les couleurs sont changées par le lecteur
+  /// (ColorFiltered) ; pour le mode CRT, mpv bombe l'image avec un petit
+  /// programme de carte graphique.
+  Future<void> setEffect(VideoEffect e) async {
+    try {
+      final shader = e == VideoEffect.crt ? await _bulgeShader() : '';
+      await _mpv.setProperty('glsl-shaders', shader);
+    } catch (_) {}
+  }
+
+  static String? _bulgePath;
+
+  static Future<String> _bulgeShader() async {
+    final known = _bulgePath;
+    if (known != null) return known;
+    final f = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}'
+      'jellyvideo-crt.glsl',
+    );
+    await f.writeAsString(_bulgeGlsl);
+    return _bulgePath = f.path;
+  }
+
+  /// Chaque point va chercher l'image un peu plus loin du centre, d'autant
+  /// plus qu'il est près des coins (même courbe que dans le navigateur).
+  static const _bulgeGlsl = '''//!HOOK MAIN
+//!BIND HOOKED
+//!DESC JellyVideo CRT
+vec4 hook() {
+    vec2 c = HOOKED_pos * 2.0 - 1.0;
+    c *= 1.0 + 0.12 * dot(c, c);
+    vec2 p = c * 0.5 + 0.5;
+    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0)
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    return HOOKED_tex(p);
+}
+''';
+
   set muted(bool m) {
     _muted = m;
     _player.setVolume(m ? 0 : _volume * 100);

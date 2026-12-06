@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 
 import '../api/jellyfin_client.dart';
 import '../models.dart';
+import '../platform/platform.dart';
 import '../state/session.dart';
 import '../state/channel.dart';
 import 'subtitles.dart';
 import 'video.dart';
+import 'video_effects.dart';
 
 /// Lecteur vidéo plein écran : reprise, sous-titres, pistes audio, qualité,
 /// épisode suivant.
@@ -83,6 +85,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       const Duration(seconds: 10),
       (_) => _reportProgress(),
     );
+    _video.setEffect(_effect);
     _video.volume = _session.playerVolume;
     _video.muted = _session.playerMuted;
     _start(widget.start, initial: true);
@@ -658,6 +661,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {});
   }
 
+  /// Effet visuel choisi (gardé d'une vidéo à l'autre).
+  late VideoEffect _effect = VideoEffect.fromId(_session.videoEffect);
+
+  void _pickEffect(VideoEffect e) {
+    setState(() => _effect = e);
+    _video.setEffect(e);
+    _session.setVideoEffect(e.id);
+  }
+
+  /// La vidéo, avec le filtre de couleurs de l'effet (application Windows ;
+  /// dans le navigateur, le filtre est posé sur la vidéo elle-même).
+  Widget _effectView() {
+    final m = isNativeApp ? _effect.colorMatrix : null;
+    return m == null
+        ? _video.view
+        : ColorFiltered(colorFilter: ColorFilter.matrix(m), child: _video.view);
+  }
+
   void _toggleMute() {
     setState(() => _video.muted = !_video.muted);
     _saveVolume();
@@ -784,7 +805,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _video.view,
+              _effectView(),
+              VideoEffectLayer(
+                // Nouvel effet : nouvelle animation (« PLAY ► » réaffiché).
+                key: ValueKey(_effect),
+                effect: _effect,
+                position: () => _pos,
+                paused: _paused,
+              ),
               // Capte les clics (la vidéo elle-même ne les reçoit pas).
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -1221,6 +1249,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final subs = info.subtitles;
     final audio = info.audio;
     return [
+      PopupMenuButton<VideoEffect>(
+        tooltip: 'Effets visuels',
+        icon: Icon(
+          _effect == VideoEffect.none
+              ? Icons.auto_awesome_outlined
+              : Icons.auto_awesome,
+          color: Colors.white,
+        ),
+        onOpened: () => _showControls(sticky: true),
+        onCanceled: _showControls,
+        onSelected: (e) {
+          _showControls();
+          _pickEffect(e);
+        },
+        itemBuilder: (_) => [
+          for (final e in VideoEffect.values) entry(e, e.label, e == _effect),
+        ],
+      ),
       PopupMenuButton<int>(
         tooltip: 'Sous-titres',
         icon: Icon(

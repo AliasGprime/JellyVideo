@@ -1,9 +1,12 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
+
+import 'video_effects.dart';
 
 /// hls.js (web/hls/hls.min.js) : lit les vidéos converties par Jellyfin
 /// (HLS) dans les navigateurs qui ne le font pas d'eux-mêmes.
@@ -180,6 +183,69 @@ class VideoElement {
 
   double get volume => el.volume;
   set volume(double v) => el.volume = v.clamp(0, 1);
+
+  /// Filtre de couleurs des effets visuels (CSS ; vide : aucun).
+  /// Effet visuel : filtre de couleurs et, pour le mode CRT, image bombée
+  /// comme sur un vieux téléviseur (filtre SVG de déformation).
+  void setEffect(VideoEffect e) {
+    var css = e.cssFilter;
+    if (e == VideoEffect.crt) {
+      _addBulgeFilter();
+      css = 'url(#$_bulgeId) $css';
+    }
+    el.style.filter = css;
+  }
+
+  static const _bulgeId = 'jellyvideo-crt-bulge';
+  static bool _bulgeAdded = false;
+
+  /// Ajoute une fois à la page le filtre qui bombe l'image : une carte de
+  /// déplacement où chaque point va chercher l'image un peu plus loin du
+  /// centre, d'autant plus qu'il est près des coins.
+  static void _addBulgeFilter() {
+    if (_bulgeAdded) return;
+    _bulgeAdded = true;
+    const n = 256, curve = 0.12, scale = 0.26;
+    final px = Uint8ClampedList(n * n * 4);
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        final u = (x + 0.5) / n * 2 - 1, v = (y + 0.5) / n * 2 - 1;
+        final r2 = u * u + v * v;
+        final i = (y * n + x) * 4;
+        px[i] = ((0.5 + u * curve * r2 / 2 / scale) * 255).round();
+        px[i + 1] = ((0.5 + v * curve * r2 / 2 / scale) * 255).round();
+        px[i + 2] = 128;
+        px[i + 3] = 255;
+      }
+    }
+    final canvas = web.document.createElement('canvas') as web.HTMLCanvasElement
+      ..width = n
+      ..height = n;
+    (canvas.getContext('2d') as web.CanvasRenderingContext2D).putImageData(
+      web.ImageData(px.toJS, n, n.toJS),
+      0,
+      0,
+    );
+    final map = canvas.toDataURL();
+    final box = web.document.createElement('div') as web.HTMLElement;
+    box.style
+      ..position = 'absolute'
+      ..width = '0'
+      ..height = '0'
+      ..overflow = 'hidden';
+    box.innerHTML =
+        '<svg width="0" height="0"><filter id="$_bulgeId" x="0" y="0" '
+                'width="1" height="1" primitiveUnits="objectBoundingBox" '
+                'color-interpolation-filters="sRGB">'
+                '<feImage href="$map" x="0" y="0" width="1" height="1" '
+                'preserveAspectRatio="none" result="map"/>'
+                '<feDisplacementMap in="SourceGraphic" in2="map" '
+                'scale="$scale" xChannelSelector="R" yChannelSelector="G"/>'
+                '</filter></svg>'
+            .toJS;
+    web.document.body?.append(box);
+  }
+
   bool get muted => el.muted;
   set muted(bool m) => el.muted = m;
 

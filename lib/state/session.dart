@@ -219,6 +219,12 @@ class Session extends ChangeNotifier {
     await _prefs.setBool('playerMuted', muted);
   }
 
+  /// Effet visuel du lecteur (« none », « crt », « vhs »), gardé jusqu'à
+  /// ce qu'on remette « Aucun ».
+  String get videoEffect => _prefs.getString('videoEffect') ?? 'none';
+
+  Future<void> setVideoEffect(String id) => _prefs.setString('videoEffect', id);
+
   /// Taille des sous-titres (1 = normale).
   double get subtitleScale => _prefs.getDouble(_k('subsScale')) ?? 1.0;
 
