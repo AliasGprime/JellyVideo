@@ -364,6 +364,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final fs = isFullscreen;
     final buffered = _video.bufferedEnd;
     _checkStuckAtEnd(pos, paused);
+    _maybePrepareNext(pos);
     if (pos != _pos ||
         paused != _paused ||
         waiting != _waiting ||
@@ -386,7 +387,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Certaines vidéos converties s'arrêtent une fraction de seconde avant
   /// la fin sans jamais dire « terminé » : bloquée à la toute fin pendant
-  /// 3 secondes, la vidéo est considérée comme finie.
+  /// 1 seconde, la vidéo est considérée comme finie.
   DateTime? _stuckSince;
   void _checkStuckAtEnd(Duration pos, bool paused) {
     final d = _duration;
@@ -401,7 +402,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     final since = _stuckSince ??= DateTime.now();
-    if (DateTime.now().difference(since) >= const Duration(seconds: 3)) {
+    if (DateTime.now().difference(since) >= const Duration(seconds: 1)) {
       _stuckSince = null;
       _onEnded();
     }
@@ -472,7 +473,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (next == null) return _close();
         // Comme à la télé : le programme suivant démarre tout de suite,
         // après une petite pause publicitaire si elle est cochée.
-        final ads = await _adBreak();
+        final ads = await (_adsReady ?? _adBreak());
         if (!mounted) return;
         if (ads.isEmpty) return _replaceWith(next);
         _replaceWith(ads.first, then: [...ads.skip(1), next]);
@@ -577,9 +578,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _replaceWith(VItem n, {List<VItem> then = const []}) {
     _keepFullscreen = true;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
+      // Sans animation : la vidéo suivante prend la place tout de suite.
+      PageRouteBuilder<void>(
         fullscreenDialog: true,
-        builder: (_) => PlayerScreen(
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, _, _) => PlayerScreen(
           item: n,
           // La chaîne reprend chaque programme là où il en était (une pub
           // part toujours du début).
@@ -591,6 +595,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
       ),
     );
+  }
+
+  /// Mode Télé : la suite est préparée pendant les dernières secondes
+  /// (liste des programmes et pubs demandées au serveur à l'avance), pour
+  /// que le programme suivant démarre sans attendre.
+  bool _preparing = false;
+  Future<List<VItem>>? _adsReady;
+
+  void _maybePrepareNext(Duration pos) {
+    if (!widget.channel || _isAd || _preparing || _finished) return;
+    final d = _duration;
+    if (d <= Duration.zero || d - pos > const Duration(seconds: 45)) return;
+    _preparing = true;
+    _adsReady = _adBreak();
+    Channel(_session).programs().catchError((_) => <ChannelProgram>[]);
   }
 
   /// Cette vidéo est une pub de la pause publicitaire.
