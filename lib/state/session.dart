@@ -184,6 +184,31 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Langues audio et sous-titres choisies, par série (ou par film) :
+  /// {a: langue audio, at: nom de la piste, s: langue des sous-titres ou
+  /// « off », st: nom, sf: sous-titres forcés}.
+  Map<String, dynamic>? trackPref(String key) {
+    final raw = _prefs.getString(_k('tracks'));
+    if (raw == null) return null;
+    try {
+      return ((jsonDecode(raw) as Map)[key] as Map?)?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setTrackPref(String key, Map<String, dynamic> pref) async {
+    Map<String, dynamic> all;
+    try {
+      all = (jsonDecode(_prefs.getString(_k('tracks')) ?? '{}') as Map)
+          .cast<String, dynamic>();
+    } catch (_) {
+      all = {};
+    }
+    all[key] = pref;
+    await _prefs.setString(_k('tracks'), jsonEncode(all));
+  }
+
   /// Taille des sous-titres (1 = normale).
   double get subtitleScale => _prefs.getDouble(_k('subsScale')) ?? 1.0;
 

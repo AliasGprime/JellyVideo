@@ -111,7 +111,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     _video.dispose();
     _focus.dispose();
-    exitFullscreen();
+    // Vers l'épisode (ou le programme) suivant : on reste en plein écran.
+    if (!_keepFullscreen) exitFullscreen();
     super.dispose();
   }
 
@@ -146,6 +147,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _audioIndex ??= info.defaultAudioIndex;
       if (initial) {
         _subtitleIndex = subsOff ? -1 : (info.defaultSubtitleIndex ?? -1);
+        // Langues choisies pour cette série (ou ce film) : appliquées à
+        // chaque épisode. Hors application Windows en lecture directe, le
+        // serveur doit préparer la vidéo avec ces pistes.
+        if (_applySavedTracks(info) &&
+            !(_video.handlesTracks && info.directPlay)) {
+          return await _start(at);
+        }
       }
       final url = _client.videoUrl(_item.id, info);
       _video.load(url, hls: !info.directPlay, start: at);
@@ -168,6 +176,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
         });
       }
     }
+  }
+
+  /// Clé des langues gardées : la série pour un épisode, sinon la vidéo.
+  String get _tracksKey => _item.seriesId ?? _item.id;
+
+  /// Choisit les pistes selon les langues gardées pour cette série. Vrai
+  /// si quelque chose a changé.
+  bool _applySavedTracks(PlaybackInfo info) {
+    final pref = _session.trackPref(_tracksKey);
+    if (pref == null) return false;
+    final before = (_audioIndex, _subtitleIndex);
+    bool same(MediaStream st, String? lang, String? title) => lang != null
+        ? st.language == lang
+        : title != null && st.displayTitle == title;
+    List<MediaStream> of(String type) => [
+      for (final st in info.streams)
+        if (st.type == type) st,
+    ];
+    final a = pref['a'] as String?, at = pref['at'] as String?;
+    if (a != null || at != null) {
+      final m = of('Audio').where((st) => same(st, a, at)).toList();
+      if (m.isNotEmpty) {
+        _audioIndex =
+            (m.where((st) => st.isDefault).firstOrNull ?? m.first).index;
+      }
+    }
+    if (pref['s'] == 'off') {
+      _subtitleIndex = -1;
+    } else {
+      final sl = pref['s'] as String?, stt = pref['st'] as String?;
+      final forced = pref['sf'] == true;
+      if (sl != null || stt != null) {
+        final m = of('Subtitle').where((st) => same(st, sl, stt)).toList();
+        final pick =
+            m.where((st) => st.isForced == forced).firstOrNull ?? m.firstOrNull;
+        if (pick != null) _subtitleIndex = pick.index;
+      }
+    }
+    return before != (_audioIndex, _subtitleIndex);
+  }
+
+  /// Garde la langue choisie pour toute la série.
+  void _saveTracks() {
+    final a = _audioIndex == null ? null : _streamAt(_audioIndex!);
+    final sub = _subtitleIndex >= 0 ? _streamAt(_subtitleIndex) : null;
+    _session.setTrackPref(_tracksKey, {
+      if (a != null) ...{'a': a.language, 'at': a.displayTitle},
+      if (_subtitleIndex < 0)
+        's': 'off'
+      else if (sub != null) ...{
+        's': sub.language,
+        'st': sub.displayTitle,
+        'sf': sub.isForced,
+      },
+    });
   }
 
   /// Application Windows en lecture directe : les pistes du fichier sont
@@ -412,7 +475,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _replaceWith(n);
   }
 
+  /// Remplacé par la vidéo suivante : le plein écran est gardé.
+  bool _keepFullscreen = false;
+
   void _replaceWith(VItem n) {
+    _keepFullscreen = true;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         fullscreenDialog: true,
@@ -532,6 +599,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _pickAudio(int index) async {
     if (index == _audioIndex) return;
     _audioIndex = index;
+    _saveTracks();
     if (_tracksInPlayer) {
       _applyTracksToPlayer();
       setState(() {});
@@ -546,6 +614,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final old = _subtitleIndex >= 0 ? _streamAt(_subtitleIndex) : null;
     final s = index >= 0 ? _streamAt(index) : null;
     _subtitleIndex = index;
+    _saveTracks();
     if (_tracksInPlayer) {
       _applyTracksToPlayer();
       setState(() {});
