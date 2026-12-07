@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../models.dart';
 import '../platform/platform.dart';
+import '../version.dart';
 import 'device_profile.dart';
 
 class JellyfinException implements Exception {
@@ -21,7 +22,9 @@ class JellyfinException implements Exception {
 /// Client de l'API REST de Jellyfin, limité aux films et séries.
 class JellyfinClient {
   static const clientName = 'JellyVideo';
-  static const clientVersion = '1.0.0';
+  /// Version de l'application, visible dans le tableau de bord Jellyfin
+  /// (Appareils, Activité).
+  static const clientVersion = appVersion;
   static const deviceName = platformDeviceName;
 
   /// Champs supplémentaires demandés pour les listes.
