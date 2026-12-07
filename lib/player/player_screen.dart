@@ -709,6 +709,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _seekBy(Duration d) => _seekTo(_video.position + d);
 
+  /// Sauts choisis dans les paramètres (10 s et 30 s au départ).
+  void _seekBack() => _seekBy(Duration(seconds: -_session.seekBack));
+  void _seekForward() => _seekBy(Duration(seconds: _session.seekForward));
+
+  IconData get _backIcon => switch (_session.seekBack) {
+    5 => Icons.replay_5,
+    10 => Icons.replay_10,
+    30 => Icons.replay_30,
+    _ => Icons.replay,
+  };
+
+  IconData get _forwardIcon => switch (_session.seekForward) {
+    5 => Icons.forward_5,
+    10 => Icons.forward_10,
+    30 => Icons.forward_30,
+    _ => Icons.fast_forward,
+  };
+
   void _seekTo(Duration t) {
     final max = _duration;
     var target = t < Duration.zero ? Duration.zero : t;
@@ -834,10 +852,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (e is KeyDownEvent) _togglePlay();
     } else if (k == LogicalKeyboardKey.arrowLeft ||
         k == LogicalKeyboardKey.keyJ) {
-      _seekBy(const Duration(seconds: -10));
+      _seekBack();
     } else if (k == LogicalKeyboardKey.arrowRight ||
         k == LogicalKeyboardKey.keyL) {
-      _seekBy(const Duration(seconds: 10));
+      _seekForward();
     } else if (k == LogicalKeyboardKey.arrowUp) {
       _setVolume(_video.volume + 0.1);
       _showControls();
@@ -1142,9 +1160,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _roundButton(
-                            Icons.replay_10,
-                            'Reculer de 10 s',
-                            () => _seekBy(const Duration(seconds: -10)),
+                            _backIcon,
+                            'Reculer de ${_session.seekBack} s',
+                            _seekBack,
                             48,
                           ),
                           const SizedBox(width: 32),
@@ -1156,9 +1174,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ),
                           const SizedBox(width: 32),
                           _roundButton(
-                            Icons.forward_30,
-                            'Avancer de 30 s',
-                            () => _seekBy(const Duration(seconds: 30)),
+                            _forwardIcon,
+                            'Avancer de ${_session.seekForward} s',
+                            _seekForward,
                             48,
                           ),
                         ],
@@ -1234,18 +1252,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Reculer de 10 s (←)',
+                            tooltip: 'Reculer de ${_session.seekBack} s (←)',
                             color: white,
-                            onPressed: () =>
-                                _seekBy(const Duration(seconds: -10)),
-                            icon: const Icon(Icons.replay_10),
+                            onPressed: _seekBack,
+                            icon: Icon(_backIcon),
                           ),
                           IconButton(
-                            tooltip: 'Avancer de 30 s',
+                            tooltip: 'Avancer de ${_session.seekForward} s (→)',
                             color: white,
-                            onPressed: () =>
-                                _seekBy(const Duration(seconds: 30)),
-                            icon: const Icon(Icons.forward_30),
+                            onPressed: _seekForward,
+                            icon: Icon(_forwardIcon),
                           ),
                           IconButton(
                             tooltip: _video.muted

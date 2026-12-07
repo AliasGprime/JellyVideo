@@ -22,6 +22,7 @@ class JellyfinException implements Exception {
 /// Client de l'API REST de Jellyfin, limité aux films et séries.
 class JellyfinClient {
   static const clientName = 'JellyVideo';
+
   /// Version de l'application, visible dans le tableau de bord Jellyfin
   /// (Appareils, Activité).
   static const clientVersion = appVersion;

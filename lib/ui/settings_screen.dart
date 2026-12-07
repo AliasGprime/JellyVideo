@@ -58,6 +58,36 @@ class SettingsScreen extends StatelessWidget {
                 value: s.autoNext,
                 onChanged: s.setAutoNext,
               ),
+              ListTile(
+                leading: const Icon(Icons.replay),
+                title: const Text('Reculer de'),
+                subtitle: const Text(
+                  'Bouton du lecteur et flèche gauche du clavier.',
+                ),
+                trailing: DropdownButton<int>(
+                  value: s.seekBack,
+                  onChanged: (v) => s.setSeek(back: v),
+                  items: [
+                    for (final n in Session.seekChoices)
+                      DropdownMenuItem(value: n, child: Text('$n s')),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.fast_forward),
+                title: const Text('Avancer de'),
+                subtitle: const Text(
+                  'Bouton du lecteur et flèche droite du clavier.',
+                ),
+                trailing: DropdownButton<int>(
+                  value: s.seekForward,
+                  onChanged: (v) => s.setSeek(forward: v),
+                  items: [
+                    for (final n in Session.seekChoices)
+                      DropdownMenuItem(value: n, child: Text('$n s')),
+                  ],
+                ),
+              ),
               section('Sous-titres'),
               ListTile(
                 leading: const Icon(Icons.subtitles),

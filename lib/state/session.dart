@@ -214,6 +214,17 @@ class Session extends ChangeNotifier {
       (_prefs.getDouble('playerVolume') ?? 1.0).clamp(0.0, 1.0);
   bool get playerMuted => _prefs.getBool('playerMuted') ?? false;
 
+  /// Sauts du lecteur, en secondes (reculer et avancer).
+  static const seekChoices = [5, 10, 15, 20, 30, 45, 60];
+  int get seekBack => _prefs.getInt('seekBack') ?? 10;
+  int get seekForward => _prefs.getInt('seekForward') ?? 30;
+
+  Future<void> setSeek({int? back, int? forward}) async {
+    if (back != null) await _prefs.setInt('seekBack', back);
+    if (forward != null) await _prefs.setInt('seekForward', forward);
+    notifyListeners();
+  }
+
   Future<void> setPlayerVolume(double volume, bool muted) async {
     await _prefs.setDouble('playerVolume', volume);
     await _prefs.setBool('playerMuted', muted);
