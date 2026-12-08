@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -113,95 +115,132 @@ class _ChannelTabState extends State<ChannelTab> {
       _programsKey = key;
       _programs = Channel(s).programs();
     }
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: FutureBuilder<List<ChannelProgram>>(
-          future: _programs,
-          builder: (context, snap) {
-            final all = snap.data;
-            final q = _fold(_query.trim());
-            final shown = all == null
-                ? const <ChannelProgram>[]
-                : [
-                    for (final p in all)
-                      if (q.isEmpty || _fold(p.title).contains(q)) p,
-                  ];
-            Widget tail;
-            if (snap.hasError) {
-              tail = ErrorRetry(
-                error: snap.error!,
-                onRetry: () => setState(() => _programs = null),
-              );
-            } else if (all == null) {
-              tail = const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            } else if (shown.isEmpty) {
-              tail = Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  all.isEmpty
-                      ? 'Aucun programme : tout a déjà été vu.'
-                      : 'Aucun programme ne correspond à « $_query ».',
+    // La liste prend toute la largeur (la molette fonctionne partout) ;
+    // seul son contenu reste centré, sur 760 pixels au plus.
+    return LayoutBuilder(
+      builder: (context, box) => FutureBuilder<List<ChannelProgram>>(
+        future: _programs,
+        builder: (context, snap) {
+          final all = snap.data;
+          final q = _fold(_query.trim());
+          final shown = all == null
+              ? const <ChannelProgram>[]
+              : [
+                  for (final p in all)
+                    if (q.isEmpty || _fold(p.title).contains(q)) p,
+                ];
+          Widget tail;
+          if (snap.hasError) {
+            tail = ErrorRetry(
+              error: snap.error!,
+              onRetry: () => setState(() => _programs = null),
+            );
+          } else if (all == null) {
+            tail = const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          } else if (shown.isEmpty) {
+            tail = Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                all.isEmpty
+                    ? 'Aucun programme : tout a déjà été vu.'
+                    : 'Aucun programme ne correspond à « $_query ».',
+              ),
+            );
+          } else {
+            tail = const SizedBox.shrink();
+          }
+          // Deux listes : les séries, puis les films (sagas et
+          // collections comprises), chacune par ordre alphabétique.
+          final series = shown.where((p) => p.isSeries).toList();
+          final films = shown.where((p) => !p.isSeries).toList();
+          // Chaque liste s'ouvre d'un clic (ouvertes pendant une
+          // recherche).
+          final searching = q.isNotEmpty;
+          final rows = <Object>[
+            if (series.isNotEmpty) ...[
+              _Section(
+                'Séries',
+                series,
+                Icons.tv,
+                _openSeries,
+                () => setState(() => _openSeries = !_openSeries),
+              ),
+              if (_openSeries || searching) ...series,
+            ],
+            if (films.isNotEmpty) ...[
+              _Section(
+                'Films',
+                films,
+                Icons.movie,
+                _openFilms,
+                () => setState(() => _openFilms = !_openFilms),
+              ),
+              if (_openFilms || searching) ...films,
+            ],
+          ];
+          final side = max(24.0, (box.maxWidth - 760) / 2);
+          return ListView.builder(
+            padding: EdgeInsets.fromLTRB(side, 24, side, 24),
+            itemCount: _showList ? 2 + rows.length : 1,
+            itemBuilder: (context, i) {
+              if (i == 0) return _header(context, s, all, shown);
+              if (i == 1 + rows.length) return tail;
+              final row = rows[i - 1];
+              if (row is ChannelProgram) return _ProgramTile(program: row);
+              final sec = row as _Section;
+              final keys = sec.programs.map((p) => p.key).toList();
+              final excluded = s.channelExcluded;
+              final on = keys.where((k) => !excluded.contains(k)).length;
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    leading: Icon(sec.icon),
+                    title: Text('${sec.title} (${keys.length})'),
+                    subtitle: Text(
+                      on == keys.length
+                          ? 'Tous cochés'
+                          : on == 0
+                          ? 'Aucun coché'
+                          : '$on cochés sur ${keys.length}',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Seulement cette liste (et ce qui correspond à
+                        // la recherche).
+                        TextButton(
+                          onPressed: on == keys.length
+                              ? null
+                              : () => s.setChannelIncluded(keys, true),
+                          child: const Text('Tout cocher'),
+                        ),
+                        TextButton(
+                          onPressed: on == 0
+                              ? null
+                              : () => s.setChannelIncluded(keys, false),
+                          child: const Text('Tout décocher'),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          sec.open || searching
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                        ),
+                      ],
+                    ),
+                    onTap: sec.onTap,
+                  ),
                 ),
               );
-            } else {
-              tail = const SizedBox.shrink();
-            }
-            // Deux listes : les séries, puis les films (sagas et
-            // collections comprises), chacune par ordre alphabétique.
-            final series = shown.where((p) => p.isSeries).toList();
-            final films = shown.where((p) => !p.isSeries).toList();
-            // Chaque liste s'ouvre d'un clic (ouvertes pendant une
-            // recherche).
-            final searching = q.isNotEmpty;
-            final rows = <Object>[
-              if (series.isNotEmpty) ...[
-                _Section('Séries', series.length, Icons.tv, _openSeries, () {
-                  setState(() => _openSeries = !_openSeries);
-                }),
-                if (_openSeries || searching) ...series,
-              ],
-              if (films.isNotEmpty) ...[
-                _Section('Films', films.length, Icons.movie, _openFilms, () {
-                  setState(() => _openFilms = !_openFilms);
-                }),
-                if (_openFilms || searching) ...films,
-              ],
-            ];
-            return ListView.builder(
-              padding: const EdgeInsets.all(24),
-              itemCount: _showList ? 2 + rows.length : 1,
-              itemBuilder: (context, i) {
-                if (i == 0) return _header(context, s, all, shown);
-                if (i == 1 + rows.length) return tail;
-                final row = rows[i - 1];
-                if (row is ChannelProgram) return _ProgramTile(program: row);
-                final sec = row as _Section;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Card(
-                    margin: EdgeInsets.zero,
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      leading: Icon(sec.icon),
-                      title: Text('${sec.title} (${sec.count})'),
-                      trailing: Icon(
-                        sec.open || searching
-                            ? Icons.expand_less
-                            : Icons.expand_more,
-                      ),
-                      onTap: sec.onTap,
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        ),
+            },
+          );
+        },
       ),
     );
   }
@@ -452,11 +491,11 @@ class _ChannelTabState extends State<ChannelTab> {
 /// Titre d'une des deux listes (Séries, Films), à cliquer pour l'ouvrir.
 class _Section {
   final String title;
-  final int count;
+  final List<ChannelProgram> programs;
   final IconData icon;
   final bool open;
   final VoidCallback onTap;
-  const _Section(this.title, this.count, this.icon, this.open, this.onTap);
+  const _Section(this.title, this.programs, this.icon, this.open, this.onTap);
 }
 
 /// Une ligne de la liste : image, nom, genre et case à cocher.
