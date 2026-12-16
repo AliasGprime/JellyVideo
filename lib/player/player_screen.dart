@@ -941,67 +941,79 @@ class _PlayerScreenState extends State<PlayerScreen> {
         child: MouseRegion(
           cursor: _controls ? MouseCursor.defer : SystemMouseCursors.none,
           onHover: (_) => _showControls(sticky: _video.paused),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _effectView(),
-              _fitPicture(
-                VideoEffectLayer(
-                  // Nouvel effet : nouvelle animation (« PLAY ► » réaffiché).
-                  key: ValueKey(_effect),
-                  effect: _effect,
-                  position: () => _pos,
-                  paused: _paused,
+          // Plein écran : la molette règle le volume partout sur l'image.
+          child: Listener(
+            onPointerSignal: (e) {
+              if (_fullscreen) _onVolumeWheel(e);
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _effectView(),
+                _fitPicture(
+                  VideoEffectLayer(
+                    // Nouvel effet : nouvelle animation (« PLAY ► » réaffiché).
+                    key: ValueKey(_effect),
+                    effect: _effect,
+                    position: () => _pos,
+                    paused: _paused,
+                  ),
                 ),
-              ),
-              // Capte les clics (la vidéo elle-même ne les reçoit pas).
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (d) {
-                  _focus.requestFocus();
-                  if (d.kind == PointerDeviceKind.mouse) {
-                    _togglePlay();
-                  } else if (_controls) {
-                    setState(() => _controls = false);
-                  } else {
-                    _showControls();
-                  }
-                },
-                onDoubleTap: toggleFullscreen,
-              ),
-              _subtitleLayer(context),
-              if (_subsLoading)
-                const Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 130,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: Chip(
-                        avatar: SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                // Capte les clics (la vidéo elle-même ne les reçoit pas).
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) {
+                    _focus.requestFocus();
+                    if (d.kind == PointerDeviceKind.mouse) {
+                      _togglePlay();
+                    } else if (_controls) {
+                      setState(() => _controls = false);
+                    } else {
+                      _showControls();
+                    }
+                  },
+                  onDoubleTap: toggleFullscreen,
+                ),
+                _subtitleLayer(context),
+                if (_subsLoading)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 130,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Chip(
+                          avatar: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          label: Text('Sous-titres en préparation…'),
                         ),
-                        label: Text('Sous-titres en préparation…'),
                       ),
                     ),
                   ),
-                ),
-              if ((_loading || _waiting) && _error == null)
-                const Center(
-                  child: IgnorePointer(
-                    child: CircularProgressIndicator(color: Colors.white),
+                if ((_loading || _waiting) && _error == null)
+                  const Center(
+                    child: IgnorePointer(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
                   ),
-                ),
-              _controlsLayer(context),
-              if (_showSkipEnd) _skipEndCard(context),
-              if (_error != null) _errorLayer(context),
-            ],
+                _controlsLayer(context),
+                if (_showSkipEnd) _skipEndCard(context),
+                if (_error != null) _errorLayer(context),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Heure à laquelle la vidéo finira si on la laisse jouer.
+  String _endsAt(Duration remaining) {
+    final t = DateTime.now().add(remaining);
+    return 'Fin à ${t.hour}:${t.minute.toString().padLeft(2, '0')}';
   }
 
   Widget _subtitleLayer(BuildContext context) {
@@ -1362,6 +1374,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   label: '${(_video.volume * 100).round()} %',
                                   onChanged: _setVolume,
                                 ),
+                              ),
+                            ),
+                          if (total > Duration.zero &&
+                              MediaQuery.sizeOf(context).width >= 480)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: Text(
+                                _endsAt(remaining),
+                                style: const TextStyle(color: Colors.white70),
                               ),
                             ),
                           const Spacer(),

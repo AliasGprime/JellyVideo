@@ -267,12 +267,16 @@ class WideCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall,
-          ),
+          if (item.isEpisode && item.seriesId != null)
+            // Le nom de la série ouvre la série ; le reste, l'épisode.
+            _SeriesLink(item: item, style: theme.textTheme.titleSmall)
+          else
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall,
+            ),
           Text(
             sub,
             maxLines: 1,
@@ -280,6 +284,50 @@ class WideCard extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Nom de la série sous une carte d'épisode : ouvre la page de la série.
+class _SeriesLink extends StatefulWidget {
+  final VItem item;
+  final TextStyle? style;
+  const _SeriesLink({required this.item, this.style});
+
+  @override
+  State<_SeriesLink> createState() => _SeriesLinkState();
+}
+
+class _SeriesLinkState extends State<_SeriesLink> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.item;
+    final name = i.seriesName ?? i.name;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => openItem(
+          context,
+          VItem(id: i.seriesId!, name: name, type: 'Series'),
+        ),
+        child: Tooltip(
+          message: 'Voir la série',
+          waitDuration: const Duration(milliseconds: 600),
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: widget.style?.copyWith(
+              decoration: _hover ? TextDecoration.underline : null,
+            ),
+          ),
+        ),
       ),
     );
   }
