@@ -96,7 +96,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _video.muted = _session.playerMuted;
     _start(widget.start, initial: true);
     _showControls();
+    _loadNeighbours();
   }
+
+  /// Épisodes précédent et suivant de la série (hors Mode Télé).
+  VItem? _prevEpisode;
+  VItem? _nextEpisode;
+  bool _jumping = false;
+
+  bool get _episodeButtons => !widget.channel && _item.isEpisode;
+
+  Future<void> _loadNeighbours() async {
+    if (!_episodeButtons) return;
+    try {
+      final (prev, next) = await _client.neighbourEpisodes(_item);
+      if (!mounted) return;
+      setState(() {
+        _prevEpisode = prev;
+        _nextEpisode = next;
+      });
+    } catch (_) {}
+  }
+
+  /// Saute à un autre épisode : celui-ci garde sa position.
+  void _jumpTo(VItem? episode) {
+    if (episode == null || _jumping || _finished) return;
+    _jumping = true;
+    _replaceWith(episode);
+  }
+
+  void _previousEpisode() => _jumpTo(_prevEpisode);
+  void _followingEpisode() => _jumpTo(_nextEpisode);
 
   @override
   void dispose() {
@@ -446,7 +476,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _onEnded() async {
     final info = _info;
-    if (info == null || _finished) return;
+    if (info == null || _finished || _jumping) return;
     _finished = true;
     if (_isAd) {
       // Pub suivante, ou le programme une fois la pause finie.
@@ -843,6 +873,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _start(_video.position);
   }
 
+  /// Maj enfoncée (ou la lettre arrive déjà en majuscule).
+  static bool _shifted(KeyEvent e, String upper) =>
+      HardwareKeyboard.instance.isShiftPressed || e.character == upper;
+
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -862,6 +896,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (k == LogicalKeyboardKey.arrowDown) {
       _setVolume(_video.volume - 0.1);
       _showControls();
+    } else if (k == LogicalKeyboardKey.keyN && _shifted(e, 'N')) {
+      if (e is KeyDownEvent) _followingEpisode();
+    } else if (k == LogicalKeyboardKey.keyP && _shifted(e, 'P')) {
+      if (e is KeyDownEvent) _previousEpisode();
     } else if (k == LogicalKeyboardKey.keyF) {
       if (e is KeyDownEvent) toggleFullscreen();
     } else if (k == LogicalKeyboardKey.keyM) {
@@ -1159,6 +1197,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (_episodeButtons) ...[
+                            _roundButton(
+                              Icons.skip_previous,
+                              'Épisode précédent',
+                              _prevEpisode == null ? null : _previousEpisode,
+                              40,
+                            ),
+                            const SizedBox(width: 32),
+                          ],
                           _roundButton(
                             _backIcon,
                             'Reculer de ${_session.seekBack} s',
@@ -1179,6 +1226,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             _seekForward,
                             48,
                           ),
+                          if (_episodeButtons) ...[
+                            const SizedBox(width: 32),
+                            _roundButton(
+                              Icons.skip_next,
+                              'Épisode suivant',
+                              _nextEpisode == null ? null : _followingEpisode,
+                              40,
+                            ),
+                          ],
                         ],
                       ),
               ),
@@ -1251,6 +1307,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               _paused ? Icons.play_arrow : Icons.pause,
                             ),
                           ),
+                          if (_episodeButtons)
+                            IconButton(
+                              tooltip: 'Épisode précédent (Maj+P)',
+                              color: white,
+                              disabledColor: Colors.white30,
+                              onPressed: _prevEpisode == null
+                                  ? null
+                                  : _previousEpisode,
+                              icon: const Icon(Icons.skip_previous),
+                            ),
                           IconButton(
                             tooltip: 'Reculer de ${_session.seekBack} s (←)',
                             color: white,
@@ -1263,6 +1329,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             onPressed: _seekForward,
                             icon: Icon(_forwardIcon),
                           ),
+                          if (_episodeButtons)
+                            IconButton(
+                              tooltip: 'Épisode suivant (Maj+N)',
+                              color: white,
+                              disabledColor: Colors.white30,
+                              onPressed: _nextEpisode == null
+                                  ? null
+                                  : _followingEpisode,
+                              icon: const Icon(Icons.skip_next),
+                            ),
                           IconButton(
                             tooltip: _video.muted
                                 ? 'Activer le son (M)'
@@ -1318,13 +1394,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget _roundButton(
     IconData icon,
     String tip,
-    VoidCallback onTap,
+    VoidCallback? onTap,
     double size,
   ) => IconButton(
     tooltip: tip,
     iconSize: size,
     color: Colors.white,
-    style: IconButton.styleFrom(backgroundColor: Colors.black38),
+    disabledColor: Colors.white30,
+    style: IconButton.styleFrom(
+      backgroundColor: Colors.black38,
+      disabledBackgroundColor: Colors.black26,
+    ),
     onPressed: onTap,
     icon: Icon(icon),
   );

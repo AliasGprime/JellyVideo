@@ -480,6 +480,25 @@ class JellyfinClient {
     return list[i + 1];
   }
 
+  /// Épisodes juste avant et juste après [episode] dans sa série (toutes
+  /// saisons confondues, dans l'ordre du serveur).
+  Future<(VItem?, VItem?)> neighbourEpisodes(VItem episode) async {
+    final sid = episode.seriesId;
+    if (sid == null) return (null, null);
+    final list = _page(
+      await _get('/Shows/$sid/Episodes', {
+        'userId': userId!,
+        'Fields': 'Overview',
+      }),
+    ).items;
+    final i = list.indexWhere((e) => e.id == episode.id);
+    if (i < 0) return (null, null);
+    return (
+      i > 0 ? list[i - 1] : null,
+      i + 1 < list.length ? list[i + 1] : null,
+    );
+  }
+
   Future<List<VItem>> search(String term) async => _page(
     await _get('/Items', {
       'userId': userId!,
