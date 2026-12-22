@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'black.dart';
 import 'video_effects.dart';
 
 /// Lecteur de l'application Windows : mpv (media_kit). Il lit les fichiers
@@ -70,6 +71,23 @@ class VideoElement {
       if (a != null) await _mpv.setProperty('aid', '$a');
       await _mpv.setProperty('sid', _wantSub > 0 ? '$_wantSub' : 'no');
     } catch (_) {}
+  }
+
+  void watchPicture() {}
+
+  /// L'image affichée est toute noire (null : impossible à savoir).
+  Future<bool?> isBlack() async {
+    try {
+      final px = await _player.screenshot(format: null);
+      if (px == null || px.length < 4) return null;
+      // Quelques milliers de points répartis dans l'image suffisent (pas
+      // impair : ils ne tombent pas tous dans les mêmes colonnes).
+      final total = px.length ~/ 4;
+      final step = (total ~/ 3000) | 1;
+      return isBlackPicture(total ~/ step, (p, c) => px[p * step * 4 + c]);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Charge une source. [hls] : flux converti par le serveur.

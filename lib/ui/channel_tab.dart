@@ -376,6 +376,18 @@ class _ChannelTabState extends State<ChannelTab> {
                 onSelected: s.setChannelAds,
               ),
             ),
+            if (s.channelAds && s.channelSeries)
+              Tooltip(
+                message:
+                    '2 ou 3 pauses par épisode, quand l\'image passe au noir. '
+                    'Un épisode sans écran noir n\'est pas coupé.',
+                child: FilterChip(
+                  avatar: const Icon(Icons.content_cut, size: 18),
+                  label: const Text('Pubs pendant les épisodes'),
+                  selected: s.channelMidAds,
+                  onSelected: s.setChannelMidAds,
+                ),
+              ),
           ],
         ),
         if (s.channelMovies && s.channelSeries) ...[

@@ -6,6 +6,7 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
+import 'black.dart';
 import 'video_effects.dart';
 
 /// hls.js (web/hls/hls.min.js) : lit les vidéos converties par Jellyfin
@@ -83,6 +84,32 @@ class VideoElement {
   bool get handlesTracks => false;
   Future<void> selectAudio(int nth) async {}
   Future<void> selectSubtitle(int nth) async {}
+
+  /// À demander avant [load] : le navigateur ne laisse lire l'image d'un
+  /// autre serveur que si la vidéo est chargée de cette façon.
+  void watchPicture() => el.crossOrigin = 'anonymous';
+
+  static web.CanvasRenderingContext2D? _probe;
+
+  /// L'image affichée est toute noire (null : impossible à savoir).
+  Future<bool?> isBlack() async {
+    const w = 32, h = 18;
+    if (el.readyState < 2) return null;
+    try {
+      final ctx = _probe ??=
+          (web.document.createElement('canvas') as web.HTMLCanvasElement
+                    ..width = w
+                    ..height = h)
+                  .getContext('2d', {'willReadFrequently': true}.jsify())
+              as web.CanvasRenderingContext2D;
+      ctx.drawImage(el, 0, 0, w, h);
+      final px = ctx.getImageData(0, 0, w, h).data.toDart;
+      return isBlackPicture(w * h, (p, c) => px[p * 4 + c]);
+    } catch (_) {
+      _probe = null;
+      return null;
+    }
+  }
 
   /// Charge une source. [hls] : flux converti (playlist .m3u8).
   void load(String url, {required bool hls, Duration start = Duration.zero}) {

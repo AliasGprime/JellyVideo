@@ -438,6 +438,14 @@ class Session extends ChangeNotifier {
   /// Fausses pauses publicitaires entre les programmes (décoché au départ).
   bool get channelAds => _prefs.getBool(_k('channel.ads')) ?? false;
 
+  /// Pubs aussi au milieu des épisodes, quand l'image passe au noir.
+  bool get channelMidAds => _prefs.getBool(_k('channel.midAds')) ?? true;
+
+  Future<void> setChannelMidAds(bool v) async {
+    await _prefs.setBool(_k('channel.midAds'), v);
+    notifyListeners();
+  }
+
   Future<void> setChannelAds(bool v) async {
     await _prefs.setBool(_k('channel.ads'), v);
     notifyListeners();

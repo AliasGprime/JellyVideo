@@ -91,6 +91,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       const Duration(seconds: 10),
       (_) => _reportProgress(),
     );
+    if (_midAds) {
+      _video.watchPicture();
+      _blackTimer = Timer.periodic(
+        const Duration(milliseconds: 200),
+        (_) => _watchBlack(),
+      );
+    }
     _video.setEffect(_effect);
     _video.volume = _session.playerVolume;
     _video.muted = _session.playerMuted;
@@ -205,6 +212,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _jumping = true;
     // Sa position ne doit plus être enregistrée.
     _finished = true;
+    _breaksDone.remove(_item.id);
     _video.pause();
     await Channel(_session).continueSeries(_item, next);
     if (mounted) _replaceWith(next);
@@ -213,6 +221,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _tick?.cancel();
+    _blackTimer?.cancel();
     _hideTimer?.cancel();
     _reportTimer?.cancel();
     final info = _info;
@@ -566,6 +575,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _replaceWith(widget.then.first, then: widget.then.sublist(1));
       return;
     }
+    _breaksDone.remove(_item.id);
     if (widget.channel) {
       // Vu sur la chaîne seulement : le compte n'est pas marqué. Le
       // programme passera à l'épisode (ou au film) suivant.
@@ -748,6 +758,87 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  /// Mode Télé : pauses publicitaires au milieu de cet épisode, là où
+  /// l'image passe au noir comme pour les vraies coupures.
+  late final bool _midAds =
+      widget.channel &&
+      !_isAd &&
+      _item.isEpisode &&
+      _session.channelAds &&
+      _session.channelMidAds;
+
+  /// Pauses déjà faites, par épisode : le lecteur est recréé après chaque
+  /// pause.
+  static final _breaksDone = <String, int>{};
+
+  Timer? _blackTimer;
+  bool _probing = false;
+
+  /// Depuis quand l'image est noire (position dans la vidéo).
+  Duration? _blackSince;
+
+  /// Départ de cette partie (début ou reprise) : la prochaine pause attend
+  /// un bon moment après.
+  late final Duration _partStart = widget.start;
+
+  /// Après un saut dans la barre de temps, pas de pause avant ce moment.
+  Duration _noBreakBefore = Duration.zero;
+  Future<List<VItem>>? _midAdsReady;
+
+  /// Une pause peut commencer à [pos].
+  bool _breakAllowed(Duration pos) {
+    final d = _duration;
+    if (d < const Duration(minutes: 15)) return false;
+    final max = d < const Duration(minutes: 35) ? 2 : 3;
+    if ((_breaksDone[_item.id] ?? 0) >= max) return false;
+    // Pas trop près de la fin : une pause suit déjà l'épisode.
+    final end = _creditsStart ?? d;
+    if (pos > end - d * 0.12) return false;
+    return pos >= d * 0.2 &&
+        pos - _partStart >= d * 0.2 &&
+        pos >= _noBreakBefore;
+  }
+
+  Future<void> _watchBlack() async {
+    if (_probing || _loading || _finished || _jumping || _skipping) return;
+    final pos = _video.position;
+    if (_video.paused || _video.waiting || _dragMs != null) {
+      _blackSince = null;
+      return;
+    }
+    if (!_breakAllowed(pos)) return;
+    // Pubs demandées d'avance : la pause commence sans attendre.
+    _midAdsReady ??= _adBreak();
+    _probing = true;
+    final black = await _video.isBlack();
+    _probing = false;
+    if (!mounted) return;
+    if (black != true) {
+      _blackSince = null;
+      return;
+    }
+    final since = _blackSince ??= pos;
+    if (pos - since >= const Duration(milliseconds: 600)) {
+      _blackSince = null;
+      await _startBreak();
+    }
+  }
+
+  /// Lance la pause ; l'épisode reprendra ensuite au même endroit.
+  Future<void> _startBreak() async {
+    _blackTimer?.cancel();
+    final ads = await (_midAdsReady ?? _adBreak());
+    if (!mounted || _finished || _jumping || _skipping) return;
+    // Aucune pub disponible : l'épisode continue sans être coupé.
+    if (ads.isEmpty) return;
+    _breaksDone[_item.id] = (_breaksDone[_item.id] ?? 0) + 1;
+    _video.pause();
+    await _session.setChannelPosition(_item.id, _video.position);
+    if (!mounted) return;
+    _finished = true;
+    _replaceWith(ads.first, then: [...ads.skip(1), _item]);
+  }
+
   /// Passe les pubs qui restent : le programme démarre tout de suite.
   void _skipAds() {
     if (_finished) return;
@@ -854,6 +945,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (max > Duration.zero && target > max) target = max;
     _video.position = target;
     _countdownFrom = null;
+    _blackSince = null;
+    _noBreakBefore = target + const Duration(seconds: 5);
     setState(() => _pos = target);
     _showControls();
   }
