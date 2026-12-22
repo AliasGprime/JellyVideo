@@ -156,6 +156,28 @@ class Channel {
     }
   }
 
+  /// Épisode qui suit [episode] sur la chaîne, donc sans les spéciaux
+  /// (null : c'était le dernier).
+  Future<VItem?> episodeAfter(VItem episode) async {
+    final sid = episode.seriesId;
+    if (sid == null) return null;
+    final list = [
+      for (final e in await _c.episodes(sid))
+        if ((e.parentIndexNumber ?? 1) != 0) e,
+    ];
+    final i = list.indexWhere((e) => e.id == episode.id);
+    return i < 0 || i + 1 >= list.length ? null : list[i + 1];
+  }
+
+  /// Reste sur la même série : [episode] est terminé et [next] passe tout
+  /// de suite, sans tirage au sort.
+  Future<void> continueSeries(VItem episode, VItem next) async {
+    final key = 'series:${episode.seriesId}';
+    await session.markChannelSeen(episode.id);
+    await session.setChannelNext(key, next.id);
+    await session.setChannelCurrent(next.id, program: key);
+  }
+
   /// À regarder maintenant : ce qui est en cours, sinon un nouveau
   /// programme au hasard.
   Future<VItem?> now() async => await current() ?? await pickNext();

@@ -99,7 +99,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _loadNeighbours();
   }
 
-  /// Épisodes précédent et suivant de la série (hors Mode Télé).
+  /// Épisodes précédent et suivant de la série (en Mode Télé : le suivant
+  /// seulement).
   VItem? _prevEpisode;
   VItem? _nextEpisode;
   bool _jumping = false;
@@ -107,8 +108,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool get _episodeButtons => !widget.channel && _item.isEpisode;
 
   Future<void> _loadNeighbours() async {
-    if (!_episodeButtons) return;
+    if (!_item.isEpisode || _isAd) return;
     try {
+      if (widget.channel) {
+        final next = await Channel(_session).episodeAfter(_item);
+        if (mounted) setState(() => _nextEpisode = next);
+        return;
+      }
       final (prev, next) = await _client.neighbourEpisodes(_item);
       if (!mounted) return;
       setState(() {
@@ -126,7 +132,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _previousEpisode() => _jumpTo(_prevEpisode);
-  void _followingEpisode() => _jumpTo(_nextEpisode);
+  void _followingEpisode() =>
+      widget.channel ? _continueSeries() : _jumpTo(_nextEpisode);
+
+  /// Mode Télé (« à suivre… ») : enchaîne avec l'épisode suivant de la même
+  /// série au lieu d'un programme au hasard. Celui-ci compte comme terminé.
+  Future<void> _continueSeries() async {
+    final next = _nextEpisode;
+    if (next == null || _jumping || _finished || _skipping) return;
+    _jumping = true;
+    // Sa position ne doit plus être enregistrée.
+    _finished = true;
+    _video.pause();
+    await Channel(_session).continueSeries(_item, next);
+    if (mounted) _replaceWith(next);
+  }
 
   @override
   void dispose() {
@@ -1131,6 +1151,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             onPressed: _skipAds,
                             icon: const Icon(Icons.skip_next),
                             label: const Text('Passer la pub'),
+                          ),
+                        ),
+                      if (widget.channel && _nextEpisode != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: IconButton.filledTonal(
+                            tooltip:
+                                'Épisode suivant de cette série : '
+                                '${_nextEpisode!.episodeCode} (Maj+N)',
+                            onPressed: _skipping ? null : _continueSeries,
+                            icon: const Icon(Icons.skip_next),
                           ),
                         ),
                       if (widget.channel && !_isAd)
