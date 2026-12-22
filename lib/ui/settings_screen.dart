@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../player/loudness.dart';
 import '../platform/platform.dart';
 import '../state/session.dart';
 import 'update_dialog.dart';
@@ -82,6 +83,22 @@ class SettingsScreen extends StatelessWidget {
               ),
               value: s.evenVolume,
               onChanged: s.setEvenVolume,
+            ),
+            ListTile(
+              leading: const Icon(Icons.nights_stay_outlined),
+              title: const Text('Réduire les écarts de volume'),
+              subtitle: const Text(
+                'Baisse en direct les scènes trop fortes (explosions, '
+                'musique…) pour les rapprocher des dialogues.',
+              ),
+              trailing: DropdownButton<VolumeRange>(
+                value: s.volumeRange,
+                onChanged: (v) => s.setVolumeRange(v ?? VolumeRange.off),
+                items: [
+                  for (final v in VolumeRange.values)
+                    DropdownMenuItem(value: v, child: Text(v.label)),
+                ],
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.replay),

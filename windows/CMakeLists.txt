@@ -87,6 +87,23 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# Complete libmpv (all the FFmpeg audio filters): replaces the reduced one
+# bundled by media_kit. Kept in windows/libmpv/ (not in git), downloaded when
+# missing.
+set(LIBMPV_FULL "mpv-dev-lgpl-x86_64-20261221-git-af4a2cd749.7z")
+set(LIBMPV_FULL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libmpv")
+set(LIBMPV_FULL_OUT "${CMAKE_BINARY_DIR}/libmpv-full")
+file(DOWNLOAD
+  "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-21-af4a2cd749/${LIBMPV_FULL}"
+  "${LIBMPV_FULL_DIR}/${LIBMPV_FULL}"
+  EXPECTED_HASH SHA256=32f644986efc0fe61088b572259d8897933c437a3825d08a1530687bd497e58a)
+if(NOT EXISTS "${LIBMPV_FULL_OUT}/libmpv-2.dll")
+  file(ARCHIVE_EXTRACT INPUT "${LIBMPV_FULL_DIR}/${LIBMPV_FULL}"
+    DESTINATION "${LIBMPV_FULL_OUT}")
+endif()
+install(FILES "${LIBMPV_FULL_OUT}/libmpv-2.dll"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

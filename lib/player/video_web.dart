@@ -232,6 +232,32 @@ class VideoElement {
     if (_volume * dbToFactor(db) > 1) _openAmplifier();
   }
 
+  VolumeRange _range = VolumeRange.off;
+  double _lufs = usualLufs;
+
+  /// Baisse en direct les scènes fortes d'une vidéo de force [lufs].
+  void setRange(VolumeRange range, double lufs) {
+    _range = range;
+    _lufs = lufs;
+    _applyRange();
+    if (range != VolumeRange.off) _openAmplifier();
+  }
+
+  web.DynamicsCompressorNode? _compressor;
+  web.GainNode? _makeup;
+
+  void _applyRange() {
+    final c = _compressor, m = _makeup;
+    if (c == null || m == null) return;
+    final t = _range.threshold(_lufs);
+    c.threshold.value = t;
+    c.ratio.value = _range.ratio;
+    // Le navigateur ajoute de lui-même 60 % de la baisse maximale : on
+    // l'enlève pour avoir la même hausse que dans l'application Windows.
+    final added = -0.6 * t * (1 - 1 / _range.ratio);
+    m.gain.value = dbToFactor(_range.makeup - added);
+  }
+
   void _applyVolume() {
     final f = dbToFactor(_correction);
     final amp = _amplifier;
@@ -262,7 +288,31 @@ class VideoElement {
       final amp = ctx.createGain();
       amp.gain.value = dbToFactor(_correction);
       amp.connect(ctx.destination);
-      _source = ctx.createMediaElementSource(el)..connect(amp);
+      final source = ctx.createMediaElementSource(el);
+      if (_range == VolumeRange.off) {
+        source.connect(amp);
+      } else {
+        final c = ctx.createDynamicsCompressor();
+        c.knee.value = 0;
+        c.attack.value = 0.015;
+        c.release.value = 0.5;
+        final m = ctx.createGain();
+        // Garde-fou : rien ne dépasse le maximum.
+        final limit = ctx.createDynamicsCompressor();
+        limit.threshold.value = -2;
+        limit.knee.value = 0;
+        limit.ratio.value = 20;
+        limit.attack.value = 0.002;
+        limit.release.value = 0.1;
+        source.connect(c);
+        c.connect(m);
+        m.connect(limit);
+        limit.connect(amp);
+        _compressor = c;
+        _makeup = m;
+        _applyRange();
+      }
+      _source = source;
       _amplifier = amp;
       _applyVolume();
     } catch (_) {}

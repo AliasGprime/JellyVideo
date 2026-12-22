@@ -44,4 +44,4 @@ Licences
 JellyVideo utilise Flutter, media_kit et libmpv (mpv, FFmpeg), logiciels
 libres. Les licences des paquets Dart sont dans data\flutter_assets\NOTICES.
 mpv : https://mpv.io  —  FFmpeg : https://ffmpeg.org
-Binaires libmpv : https://github.com/media-kit/libmpv-win32-video-build
+Binaires libmpv : https://github.com/zhongfly/mpv-winbuild (LGPL)

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/jellyfin_client.dart';
+import '../player/loudness.dart';
 import '../platform/platform.dart';
 
 /// Débits proposés pour la qualité de lecture (bits/s). null : original
@@ -266,6 +267,15 @@ class Session extends ChangeNotifier {
 
   Future<void> setEvenVolume(bool on) async {
     await _prefs.setBool(_k('evenVolume'), on);
+    notifyListeners();
+  }
+
+  /// Scènes fortes baissées en direct.
+  VolumeRange get volumeRange =>
+      VolumeRange.of(_prefs.getString(_k('volumeRange')));
+
+  Future<void> setVolumeRange(VolumeRange v) async {
+    await _prefs.setString(_k('volumeRange'), v.name);
     notifyListeners();
   }
 

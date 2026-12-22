@@ -32,6 +32,7 @@ class VideoElement {
 
   Future<void>? _opening;
   bool _errorSent = false;
+  final _badParts = <DateTime>[];
   bool _muted = false;
   double _volume = 1;
 
@@ -52,6 +53,15 @@ class VideoElement {
     _subs.add(
       _player.stream.error.listen((e) {
         if (_errorSent || _opening == null) return;
+        // Un petit morceau abîmé (fréquent dans les vieux AVI) n'empêche pas
+        // de lire la suite ; beaucoup d'affilée, oui.
+        if (e.startsWith('Error decoding')) {
+          final now = DateTime.now();
+          _badParts
+            ..removeWhere((t) => now.difference(t).inSeconds >= 5)
+            ..add(now);
+          if (_badParts.length < 20) return;
+        }
         _errorSent = true;
         onError?.call('Lecture impossible : $e');
       }),
@@ -99,6 +109,7 @@ class VideoElement {
   /// Charge une source. [hls] : flux converti par le serveur.
   void load(String url, {required bool hls, Duration start = Duration.zero}) {
     _errorSent = false;
+    _badParts.clear();
     _opening = () async {
       await _player.open(
         Media(url, start: start > Duration.zero ? start : null),
@@ -169,6 +180,20 @@ class VideoElement {
   set correction(double db) {
     _correction = db;
     _applyVolume();
+  }
+
+  String _filters = '';
+
+  /// Baisse en direct les scènes fortes d'une vidéo de force [lufs].
+  void setRange(VolumeRange range, double lufs) {
+    final f = range == VolumeRange.off
+        ? ''
+        : 'lavfi=[acompressor=threshold=${range.threshold(lufs)}dB'
+              ':ratio=${range.ratio}:attack=15:release=500'
+              ':makeup=${range.makeup}dB,alimiter=limit=-1dB:level=0]';
+    if (f == _filters) return;
+    _filters = f;
+    _mpv.setProperty('af', f).ignore();
   }
 
   void _applyVolume() {

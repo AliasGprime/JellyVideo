@@ -42,6 +42,8 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
+typedef _Loudness = ({double lufs, double peak});
+
 class _PlayerScreenState extends State<PlayerScreen> {
   late final Session _session = context.read<Session>();
   late final JellyfinClient _client = _session.client!;
@@ -104,7 +106,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _video.setEffect(_effect);
     _video.volume = _session.playerVolume;
     _video.muted = _session.playerMuted;
-    if (_session.evenVolume) {
+    if (_measures) {
       _video.watchPicture();
       _evenVolume();
       // Pendant une pub : la suivante, puis le programme.
@@ -117,38 +119,48 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// Corrections du son déjà connues (dB), par vidéo.
-  static final _corrections = <String, Future<double>>{};
+  static final _measured = <String, Future<_Loudness>>{};
 
-  Future<double> _correctionOf(VItem item) =>
-      _corrections[item.id] ??= () async {
-        try {
-          final site = isNativeApp ? _session.updateSite : '${Uri.base}';
-          final l = await _client.loudness(site, item.id);
-          return _known[item.id] = volumeCorrection(l.lufs, l.peak);
-        } catch (_) {
-          // Mesure impossible : on réessaiera la prochaine fois.
-          _corrections.remove(item.id);
-          rethrow;
-        }
-      }();
-  static final _known = <String, double>{};
+  /// Un des deux paramètres de volume est activé.
+  bool get _measures =>
+      _session.evenVolume || _session.volumeRange != VolumeRange.off;
+
+  Future<_Loudness> _loudnessOf(VItem item) => _measured[item.id] ??= () async {
+    try {
+      final site = isNativeApp ? _session.updateSite : '${Uri.base}';
+      return _known[item.id] = await _client.loudness(site, item.id);
+    } catch (_) {
+      // Mesure impossible : on réessaiera la prochaine fois.
+      _measured.remove(item.id);
+      rethrow;
+    }
+  }();
+  static final _known = <String, _Loudness>{};
 
   Timer? _fade;
 
-  /// Paramètre « Égaliser le volume » : corrige le son de cette vidéo.
+  /// Correction du son (dB) pour « Égaliser le volume ».
+  double _correction(_Loudness l) =>
+      _session.evenVolume ? volumeCorrection(l.lufs, l.peak) : 0;
+
+  /// Paramètres « Égaliser le volume » et « Réduire les écarts de volume ».
   Future<void> _evenVolume() async {
     final known = _known[_item.id];
     // En attendant la mesure, une pub est supposée forte (elles le sont).
-    var now = known ?? (_isAd ? -8.0 : 0.0);
+    final first = known ?? (lufs: _isAd ? -15.0 : usualLufs, peak: 0.0);
+    var now = _correction(first);
+    _video.setRange(_session.volumeRange, first.lufs);
     _video.correction = now;
     if (known != null) return;
     final double wanted;
     try {
-      wanted = await _correctionOf(_item);
+      final l = await _loudnessOf(_item);
+      if (!mounted) return;
+      _video.setRange(_session.volumeRange, l.lufs);
+      wanted = _correction(l);
     } catch (_) {
       return;
     }
-    if (!mounted) return;
     // Doucement (2 secondes) : la vidéo joue peut-être déjà.
     final step = (wanted - now) / 20;
     var left = 20;
@@ -161,9 +173,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Mesure d'avance les vidéos qui vont suivre.
   void _measureAhead(Iterable<VItem> items) {
-    if (!_session.evenVolume) return;
+    if (!_measures) return;
     for (final i in items) {
-      _correctionOf(i).ignore();
+      _loudnessOf(i).ignore();
     }
   }
 

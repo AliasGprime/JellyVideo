@@ -50,3 +50,4 @@ app.*.map.json
 # Réglages locaux de Claude Code
 .claude/
 /dist/
+/windows/libmpv/
