@@ -252,6 +252,15 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Passe tout seul à la suite 10 secondes après le début du générique
+  /// de fin.
+  bool get autoSkipCredits => _prefs.getBool(_k('autoSkipCredits')) ?? true;
+
+  Future<void> setAutoSkipCredits(bool on) async {
+    await _prefs.setBool(_k('autoSkipCredits'), on);
+    notifyListeners();
+  }
+
   // ------------------------------------------------------------- Chaîne
 
   /// Film ou épisode en cours sur la chaîne (repris au prochain lancement).

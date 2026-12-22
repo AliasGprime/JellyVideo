@@ -499,6 +499,22 @@ class JellyfinClient {
     );
   }
 
+  /// Génériques de fin repérés par le serveur (début, fin), s'il a un
+  /// plugin qui les détecte.
+  Future<List<(Duration, Duration)>> outros(String itemId) async {
+    final r = await _get('/MediaSegments/$itemId', {
+      'includeSegmentTypes': 'Outro',
+    });
+    Duration at(Object? ticks) =>
+        Duration(microseconds: ((ticks as num?) ?? 0) ~/ 10);
+    return [
+      for (final s
+          in ((r as Map<String, dynamic>)['Items'] as List? ?? const [])
+              .cast<Map<String, dynamic>>())
+        if (s['Type'] == 'Outro') (at(s['StartTicks']), at(s['EndTicks'])),
+    ];
+  }
+
   Future<List<VItem>> search(String term) async => _page(
     await _get('/Items', {
       'userId': userId!,

@@ -97,6 +97,68 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _start(widget.start, initial: true);
     _showControls();
     _loadNeighbours();
+    _loadOutros();
+  }
+
+  /// Génériques de fin repérés par le serveur (vide : aucun).
+  List<(Duration, Duration)> _outros = const [];
+
+  Future<void> _loadOutros() async {
+    if (_isAd || !(widget.channel || _item.isEpisode)) return;
+    try {
+      final outros = await _client.outros(_item.id);
+      if (mounted) setState(() => _outros = outros);
+    } catch (_) {
+      // Serveur sans détection : la fenêtre s'affiche 30 s avant la fin.
+    }
+  }
+
+  /// Début du générique, seulement s'il va jusqu'à la fin de la vidéo :
+  /// une scène placée après un générique n'est jamais sautée.
+  Duration? get _creditsStart {
+    final d = _duration;
+    for (final (start, end) in _outros) {
+      if (start > d * 0.5 &&
+          start < d &&
+          end >= d - const Duration(seconds: 30)) {
+        return start;
+      }
+    }
+    return null;
+  }
+
+  /// Le générique joue et il y a une suite à proposer.
+  bool get _inCredits {
+    final start = _creditsStart;
+    return start != null &&
+        _pos >= start &&
+        (widget.channel || _nextEpisode != null);
+  }
+
+  static const _creditsDelay = Duration(seconds: 10);
+
+  /// Position où le compte à rebours a commencé (null : pas en cours).
+  Duration? _countdownFrom;
+
+  /// Temps restant avant de passer tout seul à la suite. Suit la lecture :
+  /// il s'arrête pendant une pause.
+  Duration? get _countdown {
+    final from = _countdownFrom;
+    return from == null ? null : _creditsDelay - (_pos - from);
+  }
+
+  void _checkCredits() {
+    if (!_session.autoSkipCredits ||
+        !_showSkipEnd ||
+        !_inCredits ||
+        _dragMs != null ||
+        _jumping ||
+        _skipping) {
+      _countdownFrom = null;
+      return;
+    }
+    _countdownFrom ??= _pos;
+    if (_countdown! <= Duration.zero) _onEnded();
   }
 
   /// Épisodes précédent et suivant de la série (en Mode Télé : le suivant
@@ -433,6 +495,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (paused) _showControls(sticky: true);
       }
     }
+    _checkCredits();
   }
 
   /// Certaines vidéos converties s'arrêtent une fraction de seconde avant
@@ -549,8 +612,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  /// 30 dernières secondes d'un épisode (ou d'un programme en Mode
-  /// Télé) : petite fenêtre pour passer tout de suite à la suite, sans
+  /// Générique de fin, ou 30 dernières secondes si le serveur ne l'a pas
+  /// repéré, d'un épisode (ou d'un programme en Mode Télé) : petite fenêtre pour passer tout de suite à la suite, sans
   /// attendre la fin du générique.
   bool _skipEndClosed = false;
   bool get _showSkipEnd {
@@ -564,11 +627,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final d = _duration;
     if (d < const Duration(minutes: 2)) return false;
     final left = d - _pos;
-    return left > Duration.zero && left <= const Duration(seconds: 30);
+    if (left <= Duration.zero) return false;
+    return _inCredits || left <= const Duration(seconds: 30);
   }
 
   Widget _skipEndCard(BuildContext context) {
-    final left = (_duration - _pos).inSeconds;
+    final auto = _countdown;
+    final left = auto != null
+        ? (auto.inMilliseconds / 1000).ceil().clamp(0, 10)
+        : (_duration - _pos).inSeconds;
     final theme = Theme.of(context);
     return Positioned(
       right: 24,
@@ -585,7 +652,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    widget.channel
+                    auto != null
+                        ? 'La suite démarre dans $left s'
+                        : widget.channel
                         ? 'Passer au programme suivant ?'
                         : "Passer à l'épisode suivant ?",
                     style: theme.textTheme.titleSmall?.copyWith(
@@ -594,7 +663,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    tooltip: 'Fermer',
+                    tooltip: auto != null
+                        ? 'Rester sur le générique'
+                        : 'Fermer',
                     iconSize: 18,
                     color: Colors.white70,
                     onPressed: () => setState(() => _skipEndClosed = true),
@@ -609,9 +680,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   onPressed: () => _onEnded(),
                   icon: const Icon(Icons.skip_next),
                   label: Text(
-                    widget.channel
-                        ? 'Programme suivant ($left s)'
-                        : 'Épisode suivant ($left s)',
+                    '${widget.channel ? 'Programme' : 'Épisode'} suivant'
+                    '${auto != null ? '' : ' ($left s)'}',
                   ),
                 ),
               ),
@@ -656,7 +726,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _maybePrepareNext(Duration pos) {
     if (!widget.channel || _isAd || _preparing || _finished) return;
     final d = _duration;
-    if (d <= Duration.zero || d - pos > const Duration(seconds: 45)) return;
+    final end = _creditsStart ?? d;
+    if (d <= Duration.zero || end - pos > const Duration(seconds: 45)) return;
     _preparing = true;
     _adsReady = _adBreak();
     Channel(_session).programs().catchError((_) => <ChannelProgram>[]);
@@ -782,6 +853,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     var target = t < Duration.zero ? Duration.zero : t;
     if (max > Duration.zero && target > max) target = max;
     _video.position = target;
+    _countdownFrom = null;
     setState(() => _pos = target);
     _showControls();
   }

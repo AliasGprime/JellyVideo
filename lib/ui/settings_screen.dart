@@ -61,6 +61,17 @@ class SettingsScreen extends StatelessWidget {
               value: s.autoNext,
               onChanged: s.setAutoNext,
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.fast_forward),
+              title: const Text('Passer le générique de fin'),
+              subtitle: const Text(
+                '10 secondes après le début du générique, l\'épisode suivant '
+                '(ou le programme suivant en Mode Télé) démarre tout seul. '
+                'Seulement si le serveur a repéré le générique.',
+              ),
+              value: s.autoSkipCredits,
+              onChanged: s.setAutoSkipCredits,
+            ),
             ListTile(
               leading: const Icon(Icons.replay),
               title: const Text('Reculer de'),
