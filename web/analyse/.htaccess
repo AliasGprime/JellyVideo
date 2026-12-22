@@ -1,0 +1,2 @@
+# Seul noirs.php répond ici : les résultats gardés ne sont pas publics.
+RedirectMatch 403 /analyse/cache(/|$)

@@ -1,3 +1,3 @@
 /// Version de JellyVideo (doit suivre « version: » de pubspec.yaml ; le
 /// script de publication le vérifie).
-const appVersion = '1.15.0';
+const appVersion = '1.16.0';

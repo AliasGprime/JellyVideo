@@ -515,6 +515,24 @@ class JellyfinClient {
     ];
   }
 
+  /// Écrans noirs d'un épisode, cherchés par le site JellyVideo [site]
+  /// (« analyse/noirs.php »). La première fois, cela prend de quelques
+  /// secondes à quelques minutes ; ensuite le résultat est gardé.
+  Future<List<Duration>> blackMoments(String site, String itemId) async {
+    final uri = Uri.parse(site)
+        .resolve('analyse/noirs.php')
+        .replace(queryParameters: {'id': itemId});
+    final res = await http
+        .get(uri, headers: {'X-Jellyfin-Token': token!})
+        .timeout(const Duration(minutes: 6));
+    if (res.statusCode != 200) throw Exception('Analyse : ${res.statusCode}');
+    final j = jsonDecode(res.body) as Map<String, dynamic>;
+    return [
+      for (final s in j['noirs'] as List)
+        Duration(milliseconds: ((s as num) * 1000).round()),
+    ];
+  }
+
   Future<List<VItem>> search(String term) async => _page(
     await _get('/Items', {
       'userId': userId!,

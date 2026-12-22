@@ -23,6 +23,12 @@ contiennent jamais de serveur.txt : le vôtre ne sera pas écrasé.
 AUCUN PHP NI BASE DE DONNÉES N'EST NÉCESSAIRE
 Ce sont uniquement des fichiers statiques (HTML, JavaScript, WebAssembly).
 
+REPÈRES DES PAUSES PUBLICITAIRES (FACULTATIF)
+Si le serveur web a PHP 8 et serveur.txt, « analyse/noirs.php » cherche
+d'avance les écrans noirs des épisodes (Mode Télé, « Publicités ») avec le
+ffmpeg fourni avec Jellyfin. S'il est ailleurs, écrivez son chemin dans
+« analyse/ffmpeg.txt ». Sinon, tout le reste fonctionne sans repères.
+
 FICHIER .htaccess (APACHE)
 Le fichier caché « .htaccess » fourni règle Apache pour que :
   - les fichiers .wasm aient le bon type (application/wasm) ;

@@ -13,6 +13,7 @@ import '../state/session.dart';
 import '../state/channel.dart';
 import 'subtitles.dart';
 import 'video.dart';
+import 'timeline_marks.dart';
 import 'video_effects.dart';
 
 /// Lecteur vidéo plein écran : reprise, sous-titres, pistes audio, qualité,
@@ -93,6 +94,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
     if (_midAds) {
       _video.watchPicture();
+      _loadBlacks();
       _blackTimer = Timer.periodic(
         const Duration(milliseconds: 200),
         (_) => _watchBlack(),
@@ -212,7 +214,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _jumping = true;
     // Sa position ne doit plus être enregistrée.
     _finished = true;
-    _breaksDone.remove(_item.id);
+    _forgetBreaks();
     _video.pause();
     await Channel(_session).continueSeries(_item, next);
     if (mounted) _replaceWith(next);
@@ -575,7 +577,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _replaceWith(widget.then.first, then: widget.then.sublist(1));
       return;
     }
-    _breaksDone.remove(_item.id);
+    _forgetBreaks();
     if (widget.channel) {
       // Vu sur la chaîne seulement : le compte n'est pas marqué. Le
       // programme passera à l'épisode (ou au film) suivant.
@@ -771,6 +773,59 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// pause.
   static final _breaksDone = <String, int>{};
 
+  /// Écrans noirs trouvés d'avance par le site, par épisode (le lecteur est
+  /// recréé après chaque pause).
+  static final _blacksFound = <String, List<Duration>>{};
+
+  /// Pauses déjà passées, parmi les pauses prévues.
+  static final _marksDone = <String, Set<Duration>>{};
+
+  Future<void> _loadBlacks() async {
+    if (_blacksFound.containsKey(_item.id)) return;
+    try {
+      final site = isNativeApp ? _session.updateSite : '${Uri.base}';
+      final found = await _client.blackMoments(site, _item.id);
+      _blacksFound[_item.id] = found;
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Pas d'analyse sur ce site : le lecteur surveille l'image lui-même.
+    }
+  }
+
+  static int _maxBreaks(Duration d) => d < const Duration(minutes: 35) ? 2 : 3;
+
+  /// Pauses prévues dans l'épisode : elles sont montrées sur la barre de
+  /// temps. Vide : analyse pas (encore) faite ou aucun écran noir.
+  List<Duration> get _plannedBreaks {
+    final d = _duration;
+    if (!_midAds || d < const Duration(minutes: 15)) return const [];
+    final end = (_creditsStart ?? d) - d * 0.12;
+    final out = <Duration>[];
+    for (final t in _blacksFound[_item.id] ?? const <Duration>[]) {
+      if (out.length >= _maxBreaks(d) || t > end) break;
+      if (t - (out.lastOrNull ?? Duration.zero) >= d * 0.2) out.add(t);
+    }
+    return out;
+  }
+
+  /// La lecture vient de passer sur une pause prévue. Sauter par-dessus
+  /// (barre de temps) ne la déclenche pas.
+  Duration? _lastWatched;
+  bool _crossedMark(List<Duration> marks, Duration pos) {
+    final last = _lastWatched;
+    _lastWatched = pos;
+    if (last == null || pos <= last) return false;
+    if (pos - last > const Duration(seconds: 2)) return false;
+    final done = _marksDone[_item.id] ??= {};
+    for (final m in marks) {
+      if (last < m && m <= pos && done.add(m)) {
+        // Reprise juste avant la pause : ne pas la refaire tout de suite.
+        return m - _partStart > const Duration(seconds: 30);
+      }
+    }
+    return false;
+  }
+
   Timer? _blackTimer;
   bool _probing = false;
 
@@ -789,8 +844,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _breakAllowed(Duration pos) {
     final d = _duration;
     if (d < const Duration(minutes: 15)) return false;
-    final max = d < const Duration(minutes: 35) ? 2 : 3;
-    if ((_breaksDone[_item.id] ?? 0) >= max) return false;
+    if ((_breaksDone[_item.id] ?? 0) >= _maxBreaks(d)) return false;
     // Pas trop près de la fin : une pause suit déjà l'épisode.
     final end = _creditsStart ?? d;
     if (pos > end - d * 0.12) return false;
@@ -804,6 +858,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final pos = _video.position;
     if (_video.paused || _video.waiting || _dragMs != null) {
       _blackSince = null;
+      return;
+    }
+    final marks = _plannedBreaks;
+    if (marks.isNotEmpty) {
+      // Pauses connues d'avance : plus besoin de surveiller l'image.
+      if (marks.any((m) => m > pos && m - pos < const Duration(minutes: 1))) {
+        _midAdsReady ??= _adBreak();
+      }
+      if (_crossedMark(marks, pos)) await _startBreak();
       return;
     }
     if (!_breakAllowed(pos)) return;
@@ -837,6 +900,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!mounted) return;
     _finished = true;
     _replaceWith(ads.first, then: [...ads.skip(1), _item]);
+  }
+
+  /// Épisode fini : ses pauses reviendront à la prochaine diffusion.
+  void _forgetBreaks() {
+    _breaksDone.remove(_item.id);
+    _marksDone.remove(_item.id);
   }
 
   /// Passe les pubs qui restent : le programme démarre tout de suite.
@@ -1475,6 +1544,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 trackHeight: 4,
                                 secondaryActiveTrackColor: Colors.white38,
                                 inactiveTrackColor: Colors.white24,
+                                trackShape: MarkedTrackShape([
+                                  if (totalMs > 0)
+                                    for (final m in _plannedBreaks)
+                                      m.inMilliseconds / totalMs,
+                                ]),
                               ),
                               child: Slider(
                                 value: posMs,
