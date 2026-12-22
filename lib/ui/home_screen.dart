@@ -57,7 +57,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static const _count = 5;
 
-  /// Application Windows proposée sur le site (web seulement).
+  /// Application (Windows ou Linux) proposée sur le site (web seulement).
   AppDownload? _download;
 
   @override
@@ -66,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
     fetchAppDownload().then((d) {
       if (mounted && d != null) setState(() => _download = d);
     });
-    // Application Windows : une version plus récente sur le site ?
+    // Application : une version plus récente sur le site ?
     if (isNativeApp) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) checkForUpdate(context, quiet: true);
@@ -74,10 +74,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  String get _downloadTip =>
-      'Télécharger JellyVideo pour Windows (${_download!.details})';
+  String get _downloadSystem =>
+      linuxInstallCommand == null ? 'Windows' : 'Linux';
 
-  void _startDownload() => startDownload(_download!.url);
+  String get _downloadTip =>
+      'Télécharger JellyVideo pour $_downloadSystem (${_download!.details})';
+
+  /// Windows : le .zip. Linux : la commande qui installe tout.
+  void _startDownload() {
+    final command = linuxInstallCommand;
+    if (command == null) return startDownload(_download!.url);
+    showDialog<void>(
+      context: context,
+      builder: (_) => _LinuxInstallDialog(command: command),
+    );
+  }
 
   void _selectTab(int i) {
     if (i == _tab) {
@@ -108,7 +119,9 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_download != null && !isWide(context))
         PopupMenuItem(
           value: 'download',
-          child: Text('Téléchargement (Windows ${_download!.version})'),
+          child: Text(
+            'Téléchargement ($_downloadSystem ${_download!.version})',
+          ),
         ),
       const PopupMenuItem(value: 'settings', child: Text('Paramètres')),
       const PopupMenuItem(value: 'logout', child: Text('Se déconnecter')),
@@ -270,4 +283,69 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+/// Installation sur Linux : une commande à coller dans un terminal.
+class _LinuxInstallDialog extends StatefulWidget {
+  final String command;
+  const _LinuxInstallDialog({required this.command});
+
+  @override
+  State<_LinuxInstallDialog> createState() => _LinuxInstallDialogState();
+}
+
+class _LinuxInstallDialogState extends State<_LinuxInstallDialog> {
+  String _copyLabel = 'Copier la commande';
+
+  void _copy() {
+    final ok = copyText(widget.command);
+    setState(() => _copyLabel = ok ? 'Copié' : 'Sélectionnez le texte');
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Installer JellyVideo sur Linux'),
+    content: SizedBox(
+      width: 520,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Pour CachyOS et Arch Linux. Copiez cette commande, collez-la '
+            'dans un terminal (Ctrl+Maj+V) et appuyez sur Entrée :',
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.black26,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SelectableText(
+              widget.command,
+              style: const TextStyle(fontFamily: 'monospace'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'JellyVideo sera ensuite dans le menu des applications et se '
+            'mettra à jour tout seul.',
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Fermer'),
+      ),
+      FilledButton.icon(
+        onPressed: _copy,
+        icon: const Icon(Icons.copy),
+        label: Text(_copyLabel),
+      ),
+    ],
+  );
 }

@@ -26,7 +26,7 @@ class JellyfinClient {
   /// Version de l'application, visible dans le tableau de bord Jellyfin
   /// (Appareils, Activité).
   static const clientVersion = appVersion;
-  static const deviceName = platformDeviceName;
+  static final deviceName = platformDeviceName;
 
   /// Champs supplémentaires demandés pour les listes.
   static const _fields =

@@ -11,13 +11,18 @@ export 'app_download.dart';
 /// Le bouton de téléchargement n'existe que sur le site web.
 Future<AppDownload?> fetchAppDownload() async => null;
 void startDownload(String url) {}
+String? get linuxInstallCommand => null;
+bool copyText(String text) => false;
 
-/// Application Windows : la vidéo est lue par mpv (media_kit), qui lit
+/// Application Windows ou Linux : la vidéo est lue par mpv (media_kit), qui lit
 /// presque tout tel quel (MKV, DTS, TrueHD, sous-titres PGS…).
 const bool isNativeApp = true;
 
 /// Nom de l'appareil montré dans Jellyfin.
-const String platformDeviceName = 'Application Windows';
+final String platformDeviceName = 'Application $platformSystem';
+
+/// Système de l'ordinateur (« Windows » ou « Linux »).
+final String platformSystem = Platform.isLinux ? 'Linux' : 'Windows';
 
 Future<void> platformInit() async {
   MediaKit.ensureInitialized();
@@ -25,7 +30,7 @@ Future<void> platformInit() async {
   unawaited(cleanUpOldFiles());
 }
 
-/// Texte de « serveur.txt » placé à côté de JellyVideo.exe (null : absent).
+/// Texte de « serveur.txt » placé à côté du programme (null : absent).
 Future<String?> readServerFileText() async {
   try {
     final dir = File(Platform.resolvedExecutable).parent.path;

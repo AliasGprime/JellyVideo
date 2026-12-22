@@ -1,0 +1,30 @@
+JellyVideo pour Linux (CachyOS, Arch Linux)
+===========================================
+
+Installation
+------------
+Ouvrez le site JellyVideo dans un navigateur sur l'ordinateur Linux,
+cliquez sur « Téléchargement », copiez la commande et collez-la dans un
+terminal. JellyVideo apparaît ensuite dans le menu des applications.
+
+La vidéo est lue par le mpv du système (paquets « mpv » et « gtk3 »).
+
+Adresse du serveur
+------------------
+L'installateur reprend l'adresse du site (serveur.txt) s'il y en a une.
+Sinon, JellyVideo la demande au premier lancement.
+
+Mises à jour
+------------
+À chaque lancement, JellyVideo regarde s'il existe une version plus récente
+sur le site et propose de l'installer. Relancer la commande d'installation
+met aussi à jour.
+
+Désinstallation
+---------------
+    bash ~/.local/share/JellyVideo/desinstaller.sh
+
+Licences
+--------
+JellyVideo utilise Flutter, media_kit et mpv, logiciels libres. Les
+licences des paquets Dart sont dans data/flutter_assets/NOTICES.Z.

@@ -1,13 +1,30 @@
-/// Application Windows proposée au téléchargement sur le site (fichier
-/// « App/version.json » à côté de la page).
+/// Application proposée au téléchargement sur le site (fichier
+/// « App/version.json » à côté de la page), pour Windows ou Linux.
 class AppDownload {
   final String version;
   final String url;
   final int? size;
-  const AppDownload({required this.version, required this.url, this.size});
+
+  /// Empreinte SHA-256 du fichier (Linux).
+  final String? sha256;
+  const AppDownload({
+    required this.version,
+    required this.url,
+    this.size,
+    this.sha256,
+  });
 
   /// Lit « version.json » ; [site] est l'adresse de la page JellyVideo.
-  static AppDownload? fromJson(Map<String, dynamic> j, Uri site) {
+  /// La partie « linux » décrit le paquet Linux, le reste celui de Windows.
+  static AppDownload? fromJson(
+    Map<String, dynamic> j,
+    Uri site, {
+    bool linux = false,
+  }) {
+    if (linux) {
+      final l = j['linux'];
+      return l is Map<String, dynamic> ? fromJson(l, site) : null;
+    }
     final file = j['file'] as String?;
     final version = j['version'] as String?;
     if (file == null || version == null) return null;
@@ -15,6 +32,7 @@ class AppDownload {
       version: version,
       url: site.resolve('App/${Uri.encodeComponent(file)}').toString(),
       size: (j['size'] as num?)?.toInt(),
+      sha256: j['sha256'] as String?,
     );
   }
 

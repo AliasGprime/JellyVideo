@@ -3,15 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'app_download.dart';
 
-/// L'application Windows se met à jour depuis le site JellyVideo
-/// (« App/version.json » et le .zip à côté).
+/// L'application se met à jour depuis le site JellyVideo
+/// (« App/version.json » et le .zip ou, sur Linux, le .tar.gz à côté).
 const bool canSelfUpdate = true;
 
-String get _appDir => File(Platform.resolvedExecutable).parent.path;
+/// Lu une seule fois : sur Linux, le dossier est renommé pendant une mise à
+/// jour.
+final String _appDir = File(Platform.resolvedExecutable).parent.path;
 
 /// Dernière version publiée sur le site [site] (adresse de la page
 /// JellyVideo). null : site injoignable ou rien de publié.
@@ -29,6 +32,7 @@ Future<AppDownload?> fetchUpdate(String site) async {
     return AppDownload.fromJson(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
       base,
+      linux: Platform.isLinux,
     );
   } catch (_) {
     return null;
@@ -62,7 +66,9 @@ Future<void> installUpdate(
   await work.create(recursive: true);
 
   // 1. Téléchargement.
-  final zip = File('${work.path}${sep}JellyVideo.zip');
+  final zip = File(
+    '${work.path}${sep}JellyVideo.${Platform.isLinux ? 'tar.gz' : 'zip'}',
+  );
   final client = http.Client();
   try {
     final res = await client.send(http.Request('GET', Uri.parse(d.url)));
@@ -84,6 +90,8 @@ Future<void> installUpdate(
   } finally {
     client.close();
   }
+
+  if (Platform.isLinux) return _replaceOnLinux(zip, d, work);
 
   // 2. Remplacement des fichiers. Windows interdit d'effacer un fichier en
   // cours d'utilisation (JellyVideo.exe, les .dll) mais permet de le
@@ -133,6 +141,54 @@ Future<void> installUpdate(
   exit(0);
 }
 
+/// Linux : la nouvelle version est préparée au complet dans « ….new », puis
+/// prend la place du dossier. En cas d'échec, l'ancienne version reste là.
+Future<void> _replaceOnLinux(File pack, AppDownload d, Directory work) async {
+  if (d.sha256 != null) {
+    final sum = await sha256.bind(pack.openRead()).first;
+    if ('$sum' != d.sha256) {
+      throw Exception('Le fichier téléchargé est abîmé.');
+    }
+  }
+  final fresh = Directory('$_appDir.new');
+  final old = Directory('$_appDir.old');
+  for (final x in [fresh, old]) {
+    if (await x.exists()) await x.delete(recursive: true);
+  }
+  await fresh.create();
+  final r = await Process.run('tar', [
+    '-xzf',
+    pack.path,
+    '-C',
+    fresh.path,
+    '--strip-components=1',
+    '--no-same-owner',
+  ]);
+  if (r.exitCode != 0 || !await File('${fresh.path}/jellyvideo').exists()) {
+    await fresh.delete(recursive: true);
+    throw Exception('Le fichier téléchargé ne contient pas JellyVideo.');
+  }
+  final address = File('$_appDir/serveur.txt');
+  if (await address.exists()) await address.copy('${fresh.path}/serveur.txt');
+  await Directory(_appDir).rename(old.path);
+  try {
+    await fresh.rename(_appDir);
+  } catch (_) {
+    await old.rename(_appDir);
+    rethrow;
+  }
+  try {
+    await work.delete(recursive: true);
+  } catch (_) {}
+  await Process.start(
+    '$_appDir/jellyvideo',
+    const [],
+    workingDirectory: _appDir,
+    mode: ProcessStartMode.detached,
+  );
+  exit(0);
+}
+
 /// Renomme un fichier en cours d'utilisation en « nom.old » (ou
 /// « nom.1.old »… si un ancien est encore bloqué).
 Future<void> _moveAside(File f) async {
@@ -152,6 +208,11 @@ Future<void> _moveAside(File f) async {
 /// Au lancement : efface les anciens fichiers laissés par une mise à jour.
 Future<void> cleanUpOldFiles() async {
   try {
+    if (Platform.isLinux) {
+      final old = Directory('$_appDir.old');
+      if (await old.exists()) await old.delete(recursive: true);
+      return;
+    }
     await for (final e in Directory(_appDir).list(recursive: true)) {
       if (e is File && e.path.endsWith('.old')) {
         try {

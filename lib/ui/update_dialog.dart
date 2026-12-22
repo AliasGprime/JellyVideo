@@ -6,7 +6,7 @@ import '../platform/updater.dart';
 import '../state/session.dart';
 import '../version.dart';
 
-/// Cherche une version plus récente de l'application Windows sur le site
+/// Cherche une version plus récente de l'application sur le site
 /// JellyVideo et propose de l'installer. [quiet] : au lancement, ne rien
 /// dire s'il n'y a pas de mise à jour ou si le site ne répond pas.
 Future<void> checkForUpdate(BuildContext context, {bool quiet = false}) async {
@@ -201,7 +201,7 @@ Future<void> editUpdateSite(BuildContext context) async {
   if (v != null) await s.setUpdateSite(v);
 }
 
-/// Les réglages « Application » (Windows seulement), pour les Paramètres.
+/// Les réglages « Application » (Windows et Linux), pour les Paramètres.
 List<Widget> updateSettingsTiles(BuildContext context) {
   if (!isNativeApp || !canSelfUpdate) return const [];
   final s = context.watch<Session>();
@@ -209,7 +209,7 @@ List<Widget> updateSettingsTiles(BuildContext context) {
     ListTile(
       leading: const Icon(Icons.info_outline),
       title: const Text('Version'),
-      subtitle: Text('JellyVideo $appVersion pour Windows'),
+      subtitle: Text('JellyVideo $appVersion pour $platformSystem'),
     ),
     ListTile(
       leading: const Icon(Icons.public),

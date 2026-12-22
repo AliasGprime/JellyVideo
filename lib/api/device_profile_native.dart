@@ -1,4 +1,6 @@
-/// Application Windows : mpv lit presque tous les fichiers tels quels (MKV,
+import '../platform/platform.dart';
+
+/// Application Windows ou Linux : mpv lit presque tous les fichiers tels quels (MKV,
 /// HEVC, AV1, DTS, TrueHD…), avec leurs pistes audio et leurs sous-titres
 /// (texte et image). Le serveur ne convertit que si un débit maximal plus
 /// faible que celui du fichier est choisi.
@@ -22,7 +24,7 @@ Map<String, dynamic> browserProfile({
   // Le serveur les convertit en WebVTT, comme pour la version web.
   const externalText = ['vtt'];
   return {
-    'Name': 'JellyVideo Windows',
+    'Name': 'JellyVideo $platformSystem',
     'MaxStreamingBitrate': maxBitrate,
     'MaxStaticBitrate': maxBitrate,
     'MusicStreamingTranscodingBitrate': 384000,
