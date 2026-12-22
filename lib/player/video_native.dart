@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import 'black.dart';
+import 'loudness.dart';
 import 'video_effects.dart';
 
 /// Lecteur de l'application Windows : mpv (media_kit). Il lit les fichiers
@@ -37,7 +39,11 @@ class VideoElement {
   int? _wantAudio;
   int _wantSub = 0;
 
+  /// 150 pour mpv : +10,5 dB (130 par défaut).
+  static const _maxVolume = 150.0;
+
   VideoElement() {
+    _mpv.setProperty('volume-max', '$_maxVolume').ignore();
     _subs.add(
       _player.stream.completed.listen((done) {
         if (done) onEnded?.call();
@@ -154,7 +160,21 @@ class VideoElement {
   double get volume => _volume;
   set volume(double v) {
     _volume = v.clamp(0, 1);
-    if (!_muted) _player.setVolume(_volume * 100);
+    _applyVolume();
+  }
+
+  double _correction = 0;
+
+  /// Correction du son de cette vidéo (dB), en plus du volume choisi.
+  set correction(double db) {
+    _correction = db;
+    _applyVolume();
+  }
+
+  void _applyVolume() {
+    // mpv élève son volume au cube : on prend la racine cubique.
+    final v = _volume * 100 * pow(dbToFactor(_correction), 1 / 3);
+    _player.setVolume(_muted ? 0 : min(v.toDouble(), _maxVolume));
   }
 
   bool get muted => _muted;
@@ -200,7 +220,7 @@ vec4 hook() {
 
   set muted(bool m) {
     _muted = m;
-    _player.setVolume(m ? 0 : _volume * 100);
+    _applyVolume();
   }
 
   void dispose() {

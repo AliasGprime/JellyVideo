@@ -1,5 +1,6 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 
@@ -7,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
 import 'black.dart';
+import 'loudness.dart';
 import 'video_effects.dart';
 
 /// hls.js (web/hls/hls.min.js) : lit les vidéos converties par Jellyfin
@@ -85,8 +87,8 @@ class VideoElement {
   Future<void> selectAudio(int nth) async {}
   Future<void> selectSubtitle(int nth) async {}
 
-  /// À demander avant [load] : le navigateur ne laisse lire l'image d'un
-  /// autre serveur que si la vidéo est chargée de cette façon.
+  /// À demander avant [load] : le navigateur ne laisse lire l'image (ou
+  /// amplifier le son) d'un autre serveur que si la vidéo est chargée de cette façon.
   void watchPicture() => el.crossOrigin = 'anonymous';
 
   static web.CanvasRenderingContext2D? _probe;
@@ -214,8 +216,57 @@ class VideoElement {
 
   bool get waiting => !el.paused && el.readyState < 3;
 
-  double get volume => el.volume;
-  set volume(double v) => el.volume = v.clamp(0, 1);
+  double _volume = 1;
+  double get volume => _volume;
+  set volume(double v) {
+    _volume = v.clamp(0, 1);
+    _applyVolume();
+  }
+
+  double _correction = 0;
+
+  /// Correction du son de cette vidéo (dB), en plus du volume choisi.
+  set correction(double db) {
+    _correction = db;
+    _applyVolume();
+    if (_volume * dbToFactor(db) > 1) _openAmplifier();
+  }
+
+  void _applyVolume() {
+    final f = dbToFactor(_correction);
+    final amp = _amplifier;
+    if (amp != null) {
+      amp.gain.value = f;
+      el.volume = _volume;
+    } else {
+      el.volume = min(_volume * f, 1);
+    }
+  }
+
+  /// Le navigateur ne monte pas une vidéo au-delà de 100 % : pour les plus
+  /// faibles, le son passe par un amplificateur. Seulement s'il peut
+  /// démarrer, sinon la vidéo deviendrait muette.
+  static web.AudioContext? _audio;
+  web.MediaElementAudioSourceNode? _source;
+  web.GainNode? _amplifier;
+  bool _disposed = false;
+
+  Future<void> _openAmplifier() async {
+    if (_amplifier != null || el.crossOrigin != 'anonymous') return;
+    try {
+      final ctx = _audio ??= web.AudioContext();
+      if (ctx.state != 'running') {
+        await ctx.resume().toDart.timeout(const Duration(seconds: 2));
+      }
+      if (_disposed || _amplifier != null || ctx.state != 'running') return;
+      final amp = ctx.createGain();
+      amp.gain.value = dbToFactor(_correction);
+      amp.connect(ctx.destination);
+      _source = ctx.createMediaElementSource(el)..connect(amp);
+      _amplifier = amp;
+      _applyVolume();
+    } catch (_) {}
+  }
 
   /// Filtre de couleurs des effets visuels (CSS ; vide : aucun).
   /// Effet visuel : filtre de couleurs et, pour le mode CRT, image bombée
@@ -285,6 +336,9 @@ class VideoElement {
   void dispose() {
     onError = null;
     onEnded = null;
+    _disposed = true;
+    _source?.disconnect();
+    _amplifier?.disconnect();
     el.pause();
     _detach();
   }

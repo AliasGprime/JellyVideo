@@ -1,2 +1,2 @@
-Résultats gardés par ../noirs.php (un petit fichier par épisode).
+Résultats gardés par ../noirs.php et ../volume.php (petits fichiers).
 On peut les effacer : ils seront refaits au besoin.

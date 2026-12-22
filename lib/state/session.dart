@@ -261,6 +261,14 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Même force de son pour toutes les vidéos.
+  bool get evenVolume => _prefs.getBool(_k('evenVolume')) ?? false;
+
+  Future<void> setEvenVolume(bool on) async {
+    await _prefs.setBool(_k('evenVolume'), on);
+    notifyListeners();
+  }
+
   // ------------------------------------------------------------- Chaîne
 
   /// Film ou épisode en cours sur la chaîne (repris au prochain lancement).

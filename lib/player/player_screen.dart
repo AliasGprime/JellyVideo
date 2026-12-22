@@ -13,6 +13,7 @@ import '../state/session.dart';
 import '../state/channel.dart';
 import 'subtitles.dart';
 import 'video.dart';
+import 'loudness.dart';
 import 'timeline_marks.dart';
 import 'video_effects.dart';
 
@@ -103,10 +104,67 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _video.setEffect(_effect);
     _video.volume = _session.playerVolume;
     _video.muted = _session.playerMuted;
+    if (_session.evenVolume) {
+      _video.watchPicture();
+      _evenVolume();
+      // Pendant une pub : la suivante, puis le programme.
+      _measureAhead(widget.then);
+    }
     _start(widget.start, initial: true);
     _showControls();
     _loadNeighbours();
     _loadOutros();
+  }
+
+  /// Corrections du son déjà connues (dB), par vidéo.
+  static final _corrections = <String, Future<double>>{};
+
+  Future<double> _correctionOf(VItem item) =>
+      _corrections[item.id] ??= () async {
+        try {
+          final site = isNativeApp ? _session.updateSite : '${Uri.base}';
+          final l = await _client.loudness(site, item.id);
+          return _known[item.id] = volumeCorrection(l.lufs, l.peak);
+        } catch (_) {
+          // Mesure impossible : on réessaiera la prochaine fois.
+          _corrections.remove(item.id);
+          rethrow;
+        }
+      }();
+  static final _known = <String, double>{};
+
+  Timer? _fade;
+
+  /// Paramètre « Égaliser le volume » : corrige le son de cette vidéo.
+  Future<void> _evenVolume() async {
+    final known = _known[_item.id];
+    // En attendant la mesure, une pub est supposée forte (elles le sont).
+    var now = known ?? (_isAd ? -8.0 : 0.0);
+    _video.correction = now;
+    if (known != null) return;
+    final double wanted;
+    try {
+      wanted = await _correctionOf(_item);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    // Doucement (2 secondes) : la vidéo joue peut-être déjà.
+    final step = (wanted - now) / 20;
+    var left = 20;
+    _fade = Timer.periodic(const Duration(milliseconds: 100), (t) {
+      now = --left == 0 ? wanted : now + step;
+      _video.correction = now;
+      if (left == 0) t.cancel();
+    });
+  }
+
+  /// Mesure d'avance les vidéos qui vont suivre.
+  void _measureAhead(Iterable<VItem> items) {
+    if (!_session.evenVolume) return;
+    for (final i in items) {
+      _correctionOf(i).ignore();
+    }
   }
 
   /// Génériques de fin repérés par le serveur (vide : aucun).
@@ -184,6 +242,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (widget.channel) {
         final next = await Channel(_session).episodeAfter(_item);
         if (mounted) setState(() => _nextEpisode = next);
+        if (next != null) _measureAhead([next]);
         return;
       }
       final (prev, next) = await _client.neighbourEpisodes(_item);
@@ -192,6 +251,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _prevEpisode = prev;
         _nextEpisode = next;
       });
+      if (next != null) _measureAhead([next]);
     } catch (_) {}
   }
 
@@ -224,6 +284,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _tick?.cancel();
     _blackTimer?.cancel();
+    _fade?.cancel();
     _hideTimer?.cancel();
     _reportTimer?.cancel();
     final info = _info;
@@ -754,7 +815,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<List<VItem>> _adBreak() async {
     if (!_session.channelAds) return const [];
     try {
-      return await _client.randomAds(2 + _rand.nextInt(2));
+      final ads = await _client.randomAds(2 + _rand.nextInt(2));
+      _measureAhead(ads);
+      return ads;
     } catch (_) {
       return const [];
     }
@@ -890,6 +953,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Lance la pause ; l'épisode reprendra ensuite au même endroit.
   Future<void> _startBreak() async {
     _blackTimer?.cancel();
+    _fade?.cancel();
     final ads = await (_midAdsReady ?? _adBreak());
     if (!mounted || _finished || _jumping || _skipping) return;
     // Aucune pub disponible : l'épisode continue sans être coupé.

@@ -72,6 +72,17 @@ class SettingsScreen extends StatelessWidget {
               value: s.autoSkipCredits,
               onChanged: s.setAutoSkipCredits,
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.graphic_eq),
+              title: const Text('Égaliser le volume'),
+              subtitle: const Text(
+                'Baisse les vidéos trop fortes (les publicités, par exemple) '
+                'et monte celles qui sont trop faibles. Le son peut s\'ajuster '
+                'pendant les premières secondes.',
+              ),
+              value: s.evenVolume,
+              onChanged: s.setEvenVolume,
+            ),
             ListTile(
               leading: const Icon(Icons.replay),
               title: const Text('Reculer de'),

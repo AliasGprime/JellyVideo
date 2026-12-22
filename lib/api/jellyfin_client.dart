@@ -515,6 +515,27 @@ class JellyfinClient {
     ];
   }
 
+  /// Force du son d'une vidéo, mesurée par le site JellyVideo [site]
+  /// (« analyse/volume.php ») : moyenne ressentie (LUFS) et son le plus fort
+  /// (dB, 0 : maximum).
+  Future<({double lufs, double peak})> loudness(
+    String site,
+    String itemId,
+  ) async {
+    final uri = Uri.parse(site)
+        .resolve('analyse/volume.php')
+        .replace(queryParameters: {'id': itemId});
+    final res = await http
+        .get(uri, headers: {'X-Jellyfin-Token': token!})
+        .timeout(const Duration(minutes: 3));
+    if (res.statusCode != 200) throw Exception('Volume : ${res.statusCode}');
+    final j = jsonDecode(res.body) as Map<String, dynamic>;
+    return (
+      lufs: (j['lufs'] as num).toDouble(),
+      peak: (j['crete'] as num).toDouble(),
+    );
+  }
+
   /// Écrans noirs d'un épisode, cherchés par le site JellyVideo [site]
   /// (« analyse/noirs.php »). La première fois, cela prend de quelques
   /// secondes à quelques minutes ; ensuite le résultat est gardé.
