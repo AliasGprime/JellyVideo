@@ -184,13 +184,16 @@ class VideoElement {
 
   String _filters = '';
 
-  /// Baisse en direct les scènes fortes d'une vidéo de force [lufs].
-  void setRange(VolumeRange range, double lufs) {
-    final f = range == VolumeRange.off
-        ? ''
-        : 'lavfi=[acompressor=threshold=${range.threshold(lufs)}dB'
-              ':ratio=${range.ratio}:attack=15:release=500'
-              ':makeup=${range.makeup}dB,alimiter=limit=-1dB:level=0]';
+  /// Baisse en direct les scènes fortes d'une vidéo de force [lufs], après
+  /// l'avoir montée de [boost] dB sans jamais dépasser le maximum.
+  /// [clean] : retire un éventuel décalage du son.
+  void setRange(
+    VolumeRange range,
+    double lufs, {
+    double boost = 0,
+    bool clean = false,
+  }) {
+    final f = audioFilter(range, lufs, boost, clean: clean);
     if (f == _filters) return;
     _filters = f;
     _mpv.setProperty('af', f).ignore();

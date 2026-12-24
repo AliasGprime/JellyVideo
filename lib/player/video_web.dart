@@ -235,18 +235,31 @@ class VideoElement {
   VolumeRange _range = VolumeRange.off;
   double _lufs = usualLufs;
 
-  /// Baisse en direct les scènes fortes d'une vidéo de force [lufs].
-  void setRange(VolumeRange range, double lufs) {
+  double _boost = 0;
+  bool _clean = false;
+
+  /// Baisse en direct les scènes fortes d'une vidéo de force [lufs], après
+  /// l'avoir montée de [boost] dB sans jamais dépasser le maximum.
+  /// [clean] : retire un éventuel décalage du son.
+  void setRange(
+    VolumeRange range,
+    double lufs, {
+    double boost = 0,
+    bool clean = false,
+  }) {
+    _clean = clean;
     _range = range;
-    _lufs = lufs;
+    _lufs = lufs + boost;
+    _boost = boost;
     _applyRange();
-    if (range != VolumeRange.off) _openAmplifier();
+    if (range != VolumeRange.off || boost > 0) _openAmplifier();
   }
 
   web.DynamicsCompressorNode? _compressor;
-  web.GainNode? _makeup;
+  web.GainNode? _makeup, _raise;
 
   void _applyRange() {
+    _raise?.gain.value = dbToFactor(_boost);
     final c = _compressor, m = _makeup;
     if (c == null || m == null) return;
     final t = _range.threshold(_lufs);
@@ -289,14 +302,19 @@ class VideoElement {
       amp.gain.value = dbToFactor(_correction);
       amp.connect(ctx.destination);
       final source = ctx.createMediaElementSource(el);
-      if (_range == VolumeRange.off) {
+      if (_range == VolumeRange.off && _boost <= 0) {
         source.connect(amp);
       } else {
-        final c = ctx.createDynamicsCompressor();
-        c.knee.value = 0;
-        c.attack.value = 0.015;
-        c.release.value = 0.5;
-        final m = ctx.createGain();
+        final up = _raise = ctx.createGain();
+        if (_clean) {
+          final high = ctx.createBiquadFilter();
+          high.type = 'highpass';
+          high.frequency.value = inaudibleBelow;
+          source.connect(high);
+          high.connect(up);
+        } else {
+          source.connect(up);
+        }
         // Garde-fou : rien ne dépasse le maximum.
         final limit = ctx.createDynamicsCompressor();
         limit.threshold.value = -2;
@@ -304,12 +322,21 @@ class VideoElement {
         limit.ratio.value = 20;
         limit.attack.value = 0.002;
         limit.release.value = 0.1;
-        source.connect(c);
-        c.connect(m);
-        m.connect(limit);
+        if (_range == VolumeRange.off) {
+          up.connect(limit);
+        } else {
+          final c = ctx.createDynamicsCompressor();
+          c.knee.value = 0;
+          c.attack.value = 0.015;
+          c.release.value = 0.5;
+          final m = ctx.createGain();
+          up.connect(c);
+          c.connect(m);
+          m.connect(limit);
+          _compressor = c;
+          _makeup = m;
+        }
         limit.connect(amp);
-        _compressor = c;
-        _makeup = m;
         _applyRange();
       }
       _source = source;

@@ -112,7 +112,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // Pendant une pub : la suivante, puis le programme.
       _measureAhead(widget.then);
     }
-    _start(widget.start, initial: true);
+    _startMeasured();
     _showControls();
     _loadNeighbours();
     _loadOutros();
@@ -140,23 +140,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _fade;
 
   /// Correction du son (dB) pour « Égaliser le volume ».
-  double _correction(_Loudness l) =>
-      _session.evenVolume ? volumeCorrection(l.lufs, l.peak) : 0;
+  double _correction(_Loudness l) {
+    if (!_session.evenVolume) return 0;
+    final c = volumeCorrection(l.lufs, l.peak);
+    // Une pub trop faible est montée par [_setRange].
+    return _isAd ? min(c, 0) : c;
+  }
+
+  void _setRange(_Loudness l) => _video.setRange(
+    _session.volumeRange,
+    l.lufs,
+    boost: _isAd && _session.evenVolume ? adBoost(l.lufs) : 0,
+    clean: _isAd,
+  );
 
   /// Paramètres « Égaliser le volume » et « Réduire les écarts de volume ».
   Future<void> _evenVolume() async {
     final known = _known[_item.id];
-    // En attendant la mesure, une pub est supposée forte (elles le sont).
-    final first = known ?? (lufs: _isAd ? -15.0 : usualLufs, peak: 0.0);
+    final first = known ?? (lufs: _isAd ? usualAdLufs : usualLufs, peak: 0.0);
     var now = _correction(first);
-    _video.setRange(_session.volumeRange, first.lufs);
+    _setRange(first);
     _video.correction = now;
     if (known != null) return;
     final double wanted;
     try {
       final l = await _loudnessOf(_item);
       if (!mounted) return;
-      _video.setRange(_session.volumeRange, l.lufs);
+      _setRange(l);
       wanted = _correction(l);
     } catch (_) {
       return;
@@ -169,6 +179,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _video.correction = now;
       if (left == 0) t.cancel();
     });
+  }
+
+  /// Démarre la vidéo. Une pub choisie à la dernière seconde attend un
+  /// instant sa mesure, pour commencer au bon volume.
+  Future<void> _startMeasured() async {
+    if (_isAd && _measures && !_known.containsKey(_item.id)) {
+      try {
+        await _loudnessOf(_item).timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    await _start(widget.start, initial: true);
   }
 
   /// Mesure d'avance les vidéos qui vont suivre.
