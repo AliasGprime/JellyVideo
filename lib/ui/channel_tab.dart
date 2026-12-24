@@ -80,7 +80,7 @@ class _ChannelTabState extends State<ChannelTab> {
         content: const Text(
           "Le Mode Télé oublie ce qu'il vous a déjà montré : tous les "
           'programmes repartent du début. Votre compte ne change pas, et '
-          'les programmes décochés restent décochés.',
+          'les programmes décochés et les préréglages restent comme ils sont.',
         ),
         actions: [
           TextButton(
@@ -287,9 +287,12 @@ class _ChannelTabState extends State<ChannelTab> {
           ],
         ),
         const SizedBox(height: 24),
+        const _Presets(),
+        const SizedBox(height: 16),
         Loader<VItem?>(
           key: ValueKey(
             '${s.channelCurrent}/${s.channelExcluded.contains(s.channelProgram)}/'
+            '${s.channelMovies}/${s.channelSeries}/'
             '${s.channelProgram == null ? '' : s.channelSlotsOf(s.channelProgram!).join()}',
           ),
           load: () => Channel(s).current(),
@@ -498,6 +501,221 @@ class _ChannelTabState extends State<ChannelTab> {
       ],
     );
   }
+}
+
+/// Choix du préréglage : « Global », ceux qui ont été créés, et de quoi en
+/// ajouter, renommer ou supprimer.
+class _Presets extends StatelessWidget {
+  const _Presets();
+
+  static const _global = 'Global';
+
+  /// Demande un nom (null : annulé).
+  static Future<String?> _askName(
+    BuildContext context, {
+    required String title,
+    required String action,
+    String? help,
+    String initial = '',
+  }) {
+    final s = context.read<Session>();
+    final taken = {
+      _global.toLowerCase(),
+      for (final p in s.channelPresets) p.name.toLowerCase(),
+    }..remove(initial.toLowerCase());
+    return showDialog<String>(
+      context: context,
+      builder: (_) => _PresetNameDialog(
+        title: title,
+        action: action,
+        help: help,
+        initial: initial,
+        taken: taken,
+      ),
+    );
+  }
+
+  Future<void> _add(BuildContext context, String from) async {
+    final s = context.read<Session>();
+    final name = await _askName(
+      context,
+      title: 'Nouveau préréglage',
+      action: 'Créer',
+      help:
+          'Il part des choix de « $from ». Changez ensuite les programmes et '
+          'les publicités : seul ce préréglage sera modifié.',
+    );
+    if (name != null) await s.addChannelPreset(name);
+  }
+
+  Future<void> _rename(BuildContext context, ChannelPreset p) async {
+    final s = context.read<Session>();
+    final name = await _askName(
+      context,
+      title: 'Renommer le préréglage',
+      action: 'Renommer',
+      initial: p.name,
+    );
+    if (name != null) await s.renameChannelPreset(p.id, name);
+  }
+
+  Future<void> _remove(BuildContext context, ChannelPreset p) async {
+    final s = context.read<Session>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Supprimer « ${p.name} » ?'),
+        content: const Text(
+          'Ses choix de programmes et de publicités seront perdus. Le Mode '
+          'Télé revient au préréglage « $_global ».',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await s.removeChannelPreset(p.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    final theme = Theme.of(context);
+    final presets = s.channelPresets;
+    final used = s.channelPreset;
+    final current = presets.where((p) => p.id == used).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Préréglage', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ChoiceChip(
+              label: const Text(_global),
+              selected: current == null,
+              onSelected: (_) => s.setChannelPreset(null),
+            ),
+            for (final p in presets)
+              ChoiceChip(
+                label: Text(p.name),
+                selected: p.id == used,
+                onSelected: (_) => s.setChannelPreset(p.id),
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('Nouveau'),
+              onPressed: () => _add(context, current?.name ?? _global),
+            ),
+            if (current != null)
+              PopupMenuButton<String>(
+                tooltip: 'Modifier « ${current.name} »',
+                onSelected: (v) => v == 'rename'
+                    ? _rename(context, current)
+                    : _remove(context, current),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                  PopupMenuItem(value: 'remove', child: Text('Supprimer')),
+                ],
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Chaque préréglage garde ses programmes cochés, leurs moments de la '
+          'journée et ses publicités. La progression dans les séries est la '
+          'même partout.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+class _PresetNameDialog extends StatefulWidget {
+  final String title;
+  final String action;
+  final String? help;
+  final String initial;
+
+  /// Noms déjà pris (en minuscules).
+  final Set<String> taken;
+  const _PresetNameDialog({
+    required this.title,
+    required this.action,
+    required this.help,
+    required this.initial,
+    required this.taken,
+  });
+
+  @override
+  State<_PresetNameDialog> createState() => _PresetNameDialogState();
+}
+
+class _PresetNameDialogState extends State<_PresetNameDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  String get _name => _ctrl.text.trim();
+  bool get _taken => widget.taken.contains(_name.toLowerCase());
+  bool get _ok => _name.isNotEmpty && !_taken;
+
+  void _submit() {
+    if (_ok) Navigator.pop(context, _name);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: SizedBox(
+      width: 380,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.help != null) ...[
+            Text(widget.help!),
+            const SizedBox(height: 16),
+          ],
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            maxLength: 30,
+            decoration: InputDecoration(
+              labelText: 'Nom',
+              hintText: 'Télé soir',
+              errorText: _taken ? 'Ce nom est déjà pris.' : null,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(onPressed: _ok ? _submit : null, child: Text(widget.action)),
+    ],
+  );
 }
 
 /// Titre d'une des deux listes (Séries, Films), à cliquer pour l'ouvrir.

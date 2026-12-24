@@ -77,11 +77,14 @@ class Channel {
   Future<VItem?> current() async {
     final id = session.channelCurrent;
     if (id == null) return null;
-    // Programme décoché depuis, ou pas prévu à ce moment de la journée :
+    // Programme décoché depuis (ou par un autre préréglage), ou pas prévu à ce moment de la journée :
     // on passe à autre chose (il garde sa position pour plus tard).
     final prog = session.channelProgram;
     if (prog != null &&
         (session.channelExcluded.contains(prog) ||
+            !(prog.startsWith('series:')
+                ? session.channelSeries
+                : session.channelMovies) ||
             !session.channelSlotsOf(prog).contains(slotOf(DateTime.now())))) {
       await session.setChannelCurrent(null);
       return null;

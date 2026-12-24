@@ -28,6 +28,9 @@ String qualityLabel(int? bps) {
   return '${m == m.roundToDouble() ? m.round() : m} Mb/s';
 }
 
+/// Préréglage du Mode Télé.
+typedef ChannelPreset = ({String id, String name});
+
 /// Garde la connexion au serveur et les préférences, entre les visites.
 class Session extends ChangeNotifier {
   static const _kServer = 'server';
@@ -395,21 +398,112 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Préréglages : chacun garde ses propres choix (programmes cochés,
+  // moments de la journée, films et séries, pubs). « Global » est celui de
+  // départ. La progression (épisodes vus, reprise) est commune à tous.
+
+  static const _presetSettings = [
+    'excluded',
+    'slots',
+    'seriesShare',
+    'movies',
+    'series',
+    'ads',
+    'midAds',
+  ];
+
+  String _presetKey(String? id, String name) =>
+      _k(id == null ? 'channel.$name' : 'channel.preset.$id.$name');
+
+  /// Clé d'un réglage du préréglage choisi.
+  String _p(String name) => _presetKey(channelPreset, name);
+
+  /// Préréglages créés, sans « Global ».
+  List<ChannelPreset> get channelPresets {
+    final raw = _prefs.getString(_k('channel.presets'));
+    if (raw == null) return const [];
+    try {
+      return [
+        for (final p in jsonDecode(raw) as List)
+          (id: p['id'] as String, name: p['name'] as String),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _savePresets(List<ChannelPreset> list) => _prefs.setString(
+    _k('channel.presets'),
+    jsonEncode([
+      for (final p in list) {'id': p.id, 'name': p.name},
+    ]),
+  );
+
+  /// Préréglage choisi (null : « Global »).
+  String? get channelPreset {
+    final id = _prefs.getString(_k('channel.presetUsed'));
+    return channelPresets.any((p) => p.id == id) ? id : null;
+  }
+
+  Future<void> setChannelPreset(String? id) async {
+    id == null
+        ? await _prefs.remove(_k('channel.presetUsed'))
+        : await _prefs.setString(_k('channel.presetUsed'), id);
+    notifyListeners();
+  }
+
+  /// Crée un préréglage à partir des choix affichés, et le choisit.
+  Future<void> addChannelPreset(String name) async {
+    final list = channelPresets;
+    final id = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    for (final n in _presetSettings) {
+      final to = _presetKey(id, n);
+      switch (_prefs.get(_p(n))) {
+        case final bool v:
+          await _prefs.setBool(to, v);
+        case final int v:
+          await _prefs.setInt(to, v);
+        case final String v:
+          await _prefs.setString(to, v);
+        case final List v:
+          await _prefs.setStringList(to, v.cast<String>());
+      }
+    }
+    await _savePresets([...list, (id: id, name: name)]);
+    await setChannelPreset(id);
+  }
+
+  Future<void> renameChannelPreset(String id, String name) async {
+    await _savePresets([
+      for (final p in channelPresets) p.id == id ? (id: id, name: name) : p,
+    ]);
+    notifyListeners();
+  }
+
+  /// Supprime un préréglage ; s'il était choisi, « Global » reprend.
+  Future<void> removeChannelPreset(String id) async {
+    await _savePresets(channelPresets.where((p) => p.id != id).toList());
+    for (final n in _presetSettings) {
+      await _prefs.remove(_presetKey(id, n));
+    }
+    notifyListeners();
+  }
+
   /// Programmes décochés : ils ne passent pas en Mode Télé.
   Set<String> get channelExcluded =>
-      (_prefs.getStringList(_k('channel.excluded')) ?? const []).toSet();
+      (_prefs.getStringList(_p('excluded')) ?? const []).toSet();
 
   Future<void> setChannelIncluded(Iterable<String> keys, bool included) async {
     final set = channelExcluded;
     included ? set.removeAll(keys) : set.addAll(keys);
-    await _prefs.setStringList(_k('channel.excluded'), set.toList());
+    await _prefs.setStringList(_p('excluded'), set.toList());
     notifyListeners();
   }
 
   /// Moments de la journée où un programme peut passer (0 matinée,
   /// 1 après-midi, 2 soirée, 3 nuit). Rien de gardé : tous les moments.
   Map<String, List<int>> get _channelSlots {
-    final raw = _prefs.getString(_k('channel.slots'));
+    final raw = _prefs.getString(_p('slots'));
     if (raw == null) return {};
     try {
       return (jsonDecode(raw) as Map).map(
@@ -435,43 +529,43 @@ class Session extends ChangeNotifier {
     } else {
       m[programKey] = set.toList()..sort();
     }
-    await _prefs.setString(_k('channel.slots'), jsonEncode(m));
+    await _prefs.setString(_p('slots'), jsonEncode(m));
     notifyListeners();
   }
 
   /// Part des séries en Mode Télé, en % (10 à 90) : chance qu'un programme
   /// tiré au sort soit une série plutôt qu'un film.
   int get channelSeriesShare =>
-      _prefs.getInt(_k('channel.seriesShare'))?.clamp(10, 90) ?? 70;
+      _prefs.getInt(_p('seriesShare'))?.clamp(10, 90) ?? 70;
 
   Future<void> setChannelSeriesShare(int percent) async {
-    await _prefs.setInt(_k('channel.seriesShare'), percent);
+    await _prefs.setInt(_p('seriesShare'), percent);
     notifyListeners();
   }
 
   /// Ce que la chaîne diffuse : films et/ou séries.
-  bool get channelMovies => _prefs.getBool(_k('channel.movies')) ?? true;
-  bool get channelSeries => _prefs.getBool(_k('channel.series')) ?? true;
+  bool get channelMovies => _prefs.getBool(_p('movies')) ?? true;
+  bool get channelSeries => _prefs.getBool(_p('series')) ?? true;
 
   /// Fausses pauses publicitaires entre les programmes (décoché au départ).
-  bool get channelAds => _prefs.getBool(_k('channel.ads')) ?? false;
+  bool get channelAds => _prefs.getBool(_p('ads')) ?? false;
 
   /// Pubs aussi au milieu des épisodes, quand l'image passe au noir.
-  bool get channelMidAds => _prefs.getBool(_k('channel.midAds')) ?? true;
+  bool get channelMidAds => _prefs.getBool(_p('midAds')) ?? true;
 
   Future<void> setChannelMidAds(bool v) async {
-    await _prefs.setBool(_k('channel.midAds'), v);
+    await _prefs.setBool(_p('midAds'), v);
     notifyListeners();
   }
 
   Future<void> setChannelAds(bool v) async {
-    await _prefs.setBool(_k('channel.ads'), v);
+    await _prefs.setBool(_p('ads'), v);
     notifyListeners();
   }
 
   Future<void> setChannelKinds({bool? movies, bool? series}) async {
-    if (movies != null) await _prefs.setBool(_k('channel.movies'), movies);
-    if (series != null) await _prefs.setBool(_k('channel.series'), series);
+    if (movies != null) await _prefs.setBool(_p('movies'), movies);
+    if (series != null) await _prefs.setBool(_p('series'), series);
     notifyListeners();
   }
 
