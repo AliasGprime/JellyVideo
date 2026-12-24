@@ -81,6 +81,7 @@ class Session extends ChangeNotifier {
         userId: userId,
       );
     }
+    await _splitProgress();
   }
 
   /// Jellyfin est souvent sur la même machine que le site : on propose la
@@ -133,6 +134,7 @@ class Session extends ChangeNotifier {
     await _prefs.setString(_kUsername, user);
     await _prefs.setString(_kToken, c.token!);
     await _prefs.setString(_kUser, c.userId!);
+    await _splitProgress();
     notifyListeners();
   }
 
@@ -285,19 +287,19 @@ class Session extends ChangeNotifier {
   // ------------------------------------------------------------- Chaîne
 
   /// Film ou épisode en cours sur la chaîne (repris au prochain lancement).
-  String? get channelCurrent => _prefs.getString(_k('channel.current'));
+  String? get channelCurrent => _prefs.getString(_p('current'));
 
   /// Programme (série, collection ou film) en cours, pour ne pas le
   /// reprendre deux fois de suite.
-  String? get channelProgram => _prefs.getString(_k('channel.program'));
+  String? get channelProgram => _prefs.getString(_p('program'));
 
   Future<void> setChannelCurrent(String? itemId, {String? program}) async {
     if (itemId == null) {
-      await _prefs.remove(_k('channel.current'));
+      await _prefs.remove(_p('current'));
     } else {
-      await _prefs.setString(_k('channel.current'), itemId);
+      await _prefs.setString(_p('current'), itemId);
     }
-    if (program != null) await _prefs.setString(_k('channel.program'), program);
+    if (program != null) await _prefs.setString(_p('program'), program);
     notifyListeners();
   }
 
@@ -307,11 +309,11 @@ class Session extends ChangeNotifier {
   /// Films et épisodes vus en entier sur la chaîne (versions avant 1.6,
   /// sert seulement à retrouver où en était chaque programme).
   Set<String> get channelSeen =>
-      (_prefs.getStringList(_k('channel.seen')) ?? const []).toSet();
+      (_prefs.getStringList(_p('seen')) ?? const []).toSet();
 
   /// Position où la chaîne s'est arrêtée, par film ou épisode (secondes).
   Map<String, int> get _channelPos {
-    final raw = _prefs.getString(_k('channel.pos'));
+    final raw = _prefs.getString(_p('pos'));
     if (raw == null) return {};
     try {
       return (jsonDecode(raw) as Map).map(
@@ -329,19 +331,19 @@ class Session extends ChangeNotifier {
 
   Future<void> setChannelPosition(String itemId, Duration pos) async {
     final m = _channelPos..[itemId] = pos.inSeconds;
-    await _prefs.setString(_k('channel.pos'), jsonEncode(m));
+    await _prefs.setString(_p('pos'), jsonEncode(m));
   }
 
   /// Fin d'un film ou d'un épisode sur la chaîne : sa position est oubliée.
   Future<void> markChannelSeen(String itemId) async {
     final m = _channelPos..remove(itemId);
-    await _prefs.setString(_k('channel.pos'), jsonEncode(m));
+    await _prefs.setString(_p('pos'), jsonEncode(m));
   }
 
   /// Épisode ou film suivant de chaque programme (clé du programme → id).
   /// Absent : le programme commence au début.
   Map<String, String> get channelNext {
-    final raw = _prefs.getString(_k('channel.next'));
+    final raw = _prefs.getString(_p('next'));
     if (raw == null) return {};
     try {
       return (jsonDecode(raw) as Map).map(
@@ -354,17 +356,14 @@ class Session extends ChangeNotifier {
 
   /// Programmes vus en entier sur la chaîne (« Vu »).
   Set<String> get channelDone =>
-      (_prefs.getStringList(_k('channel.done')) ?? const []).toSet();
+      (_prefs.getStringList(_p('done')) ?? const []).toSet();
 
   /// Le programme [key] reprendra à [itemId] (choix dans la liste, ou
   /// épisode suivant après la fin d'un épisode).
   Future<void> setChannelNext(String key, String itemId) async {
     final m = channelNext..[key] = itemId;
-    await _prefs.setString(_k('channel.next'), jsonEncode(m));
-    await _prefs.setStringList(
-      _k('channel.done'),
-      (channelDone..remove(key)).toList(),
-    );
+    await _prefs.setString(_p('next'), jsonEncode(m));
+    await _prefs.setStringList(_p('done'), (channelDone..remove(key)).toList());
     await _forgetCurrentOf(key, keep: itemId);
     notifyListeners();
   }
@@ -373,10 +372,10 @@ class Session extends ChangeNotifier {
   /// programme depuis le début.
   Future<void> setChannelDone(String key, bool done) async {
     final m = channelNext..remove(key);
-    await _prefs.setString(_k('channel.next'), jsonEncode(m));
+    await _prefs.setString(_p('next'), jsonEncode(m));
     final set = channelDone;
     done ? set.add(key) : set.remove(key);
-    await _prefs.setStringList(_k('channel.done'), set.toList());
+    await _prefs.setStringList(_p('done'), set.toList());
     await _forgetCurrentOf(key);
     notifyListeners();
   }
@@ -386,21 +385,21 @@ class Session extends ChangeNotifier {
   Future<void> _forgetCurrentOf(String key, {String? keep}) async {
     final cur = channelCurrent;
     if (channelProgram == key && cur != null && cur != keep) {
-      await _prefs.remove(_k('channel.current'));
+      await _prefs.remove(_p('current'));
     }
   }
 
-  /// Oublie tout ce que la chaîne a montré.
+  /// Oublie tout ce que la chaîne a montré, dans le préréglage choisi.
   Future<void> resetChannel() async {
-    for (final n in ['seen', 'pos', 'current', 'program', 'next', 'done']) {
-      await _prefs.remove(_k('channel.$n'));
+    for (final n in _presetProgress) {
+      await _prefs.remove(_p(n));
     }
     notifyListeners();
   }
 
   // Préréglages : chacun garde ses propres choix (programmes cochés,
   // moments de la journée, films et séries, pubs). « Global » est celui de
-  // départ. La progression (épisodes vus, reprise) est commune à tous.
+  // départ. Chacun a aussi sa propre progression (épisodes vus, reprise).
 
   static const _presetSettings = [
     'excluded',
@@ -410,6 +409,15 @@ class Session extends ChangeNotifier {
     'series',
     'ads',
     'midAds',
+  ];
+
+  static const _presetProgress = [
+    'current',
+    'program',
+    'seen',
+    'pos',
+    'next',
+    'done',
   ];
 
   String _presetKey(String? id, String name) =>
@@ -452,13 +460,10 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Crée un préréglage à partir des choix affichés, et le choisit.
-  Future<void> addChannelPreset(String name) async {
-    final list = channelPresets;
-    final id = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-    for (final n in _presetSettings) {
+  Future<void> _copyPreset(String? from, String id, List<String> names) async {
+    for (final n in names) {
       final to = _presetKey(id, n);
-      switch (_prefs.get(_p(n))) {
+      switch (_prefs.get(_presetKey(from, n))) {
         case final bool v:
           await _prefs.setBool(to, v);
         case final int v:
@@ -469,6 +474,28 @@ class Session extends ChangeNotifier {
           await _prefs.setStringList(to, v.cast<String>());
       }
     }
+  }
+
+  /// Version 1.20 : la progression était commune à tous les préréglages.
+  /// Chacun reçoit une fois celle d'alors, puis avance de son côté.
+  Future<void> _splitProgress() async {
+    final flag = _k('channel.ownProgress');
+    if (client == null || (_prefs.getBool(flag) ?? false)) return;
+    for (final p in channelPresets) {
+      await _copyPreset(null, p.id, _presetProgress);
+    }
+    await _prefs.setBool(flag, true);
+  }
+
+  /// Crée un préréglage à partir des choix et de la progression affichés, et
+  /// le choisit.
+  Future<void> addChannelPreset(String name) async {
+    final list = channelPresets;
+    final id = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    await _copyPreset(channelPreset, id, [
+      ..._presetSettings,
+      ..._presetProgress,
+    ]);
     await _savePresets([...list, (id: id, name: name)]);
     await setChannelPreset(id);
   }
@@ -483,7 +510,7 @@ class Session extends ChangeNotifier {
   /// Supprime un préréglage ; s'il était choisi, « Global » reprend.
   Future<void> removeChannelPreset(String id) async {
     await _savePresets(channelPresets.where((p) => p.id != id).toList());
-    for (final n in _presetSettings) {
+    for (final n in [..._presetSettings, ..._presetProgress]) {
       await _prefs.remove(_presetKey(id, n));
     }
     notifyListeners();

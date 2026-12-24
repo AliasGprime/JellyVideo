@@ -73,14 +73,20 @@ class _ChannelTabState extends State<ChannelTab> {
 
   Future<void> _reset() async {
     final session = context.read<Session>();
+    final name =
+        session.channelPresets
+            .where((p) => p.id == session.channelPreset)
+            .firstOrNull
+            ?.name ??
+        _Presets._global;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remettre le Mode Télé à zéro ?'),
-        content: const Text(
-          "Le Mode Télé oublie ce qu'il vous a déjà montré : tous les "
-          'programmes repartent du début. Votre compte ne change pas, et '
-          'les programmes décochés et les préréglages restent comme ils sont.',
+        content: Text(
+          'Dans le préréglage « $name », le Mode Télé oublie ce qu\'il vous a '
+          'déjà montré : tous ses programmes repartent du début. Vos choix, '
+          'les autres préréglages et votre compte ne changent pas.',
         ),
         actions: [
           TextButton(
@@ -292,7 +298,7 @@ class _ChannelTabState extends State<ChannelTab> {
         Loader<VItem?>(
           key: ValueKey(
             '${s.channelCurrent}/${s.channelExcluded.contains(s.channelProgram)}/'
-            '${s.channelMovies}/${s.channelSeries}/'
+            '${s.channelPreset}/${s.channelMovies}/${s.channelSeries}/'
             '${s.channelProgram == null ? '' : s.channelSlotsOf(s.channelProgram!).join()}',
           ),
           load: () => Channel(s).current(),
@@ -542,8 +548,8 @@ class _Presets extends StatelessWidget {
       title: 'Nouveau préréglage',
       action: 'Créer',
       help:
-          'Il part des choix de « $from ». Changez ensuite les programmes et '
-          'les publicités : seul ce préréglage sera modifié.',
+          'Il part des choix et de la progression de « $from ». Ensuite, ce '
+          'que vous y changez ou regardez ne touche que ce préréglage.',
     );
     if (name != null) await s.addChannelPreset(name);
   }
@@ -566,7 +572,7 @@ class _Presets extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: Text('Supprimer « ${p.name} » ?'),
         content: const Text(
-          'Ses choix de programmes et de publicités seront perdus. Le Mode '
+          'Ses choix et sa progression seront perdus. Le Mode '
           'Télé revient au préréglage « $_global ».',
         ),
         actions: [
@@ -633,8 +639,7 @@ class _Presets extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'Chaque préréglage garde ses programmes cochés, leurs moments de la '
-          'journée et ses publicités. La progression dans les séries est la '
-          'même partout.',
+          'journée, ses publicités et sa propre progression dans les séries.',
           style: theme.textTheme.bodySmall,
         ),
       ],

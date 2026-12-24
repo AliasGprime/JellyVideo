@@ -35,8 +35,10 @@ void main() {
     expect(s.channelMidAds, true);
     expect(s.channelMovies, true);
     expect(s.channelSlotsOf('series:c'), Session.allSlots);
-    // La progression est commune.
-    expect(s.channelNext['series:c'], 'ep2');
+    // Chacun sa progression.
+    expect(s.channelNext, isEmpty);
+    await s.setChannelNext('series:c', 'ep9');
+    await s.setChannelPosition('ep9', const Duration(seconds: 50));
 
     // Relu au prochain lancement.
     await s.setChannelPreset(soir);
@@ -46,16 +48,52 @@ void main() {
     expect(again.channelExcluded, {'movie:a', 'series:b'});
     expect(again.channelSlotsOf('series:c'), {1, 2, 3});
     expect(again.channelMovies, false);
+    expect(again.channelNext['series:c'], 'ep2');
+    expect(again.channelPosition('ep9'), null);
 
     await again.renameChannelPreset(soir, 'Nuit');
     expect(again.channelPresets.single.name, 'Nuit');
     await again.resetChannel();
     expect(again.channelPreset, soir);
+    expect(again.channelNext, isEmpty);
     await again.removeChannelPreset(soir);
     expect(again.channelPreset, null);
     expect(again.channelPresets, isEmpty);
     expect(again.channelExcluded, {'movie:a'});
+    expect(again.channelNext['series:c'], 'ep9');
     final p = await SharedPreferences.getInstance();
     expect(p.getKeys().where((k) => k.contains(soir)), isEmpty);
   });
+
+  test(
+    'progression commune de la version 1.20, séparée une seule fois',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'server': 'http://127.0.0.1:1',
+        'token': 'x',
+        'userId': 'u',
+        'u.channel.presets': '[{"id":"s","name":"Soir"}]',
+        'u.channel.presetUsed': 's',
+        'u.channel.next': '{"series:c":"ep3"}',
+        'u.channel.current': 'ep3',
+        'u.channel.pos': '{"ep3":70}',
+        'u.channel.done': ['movie:z'],
+      });
+      final s = Session();
+      await s.load();
+      expect(s.channelPreset, 's');
+      expect(s.channelNext, {'series:c': 'ep3'});
+      expect(s.channelCurrent, 'ep3');
+      expect(s.channelPosition('ep3'), const Duration(seconds: 70));
+      expect(s.channelDone, {'movie:z'});
+
+      await s.setChannelNext('series:c', 'ep4');
+      final again = Session();
+      await again.load();
+      expect(again.channelNext, {'series:c': 'ep4'});
+      await again.setChannelPreset(null);
+      expect(again.channelNext, {'series:c': 'ep3'});
+      expect(again.channelCurrent, 'ep3');
+    },
+  );
 }
