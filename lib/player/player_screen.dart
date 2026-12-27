@@ -874,6 +874,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// recréé après chaque pause).
   static final _blacksFound = <String, List<Duration>>{};
 
+  /// Épisodes bien analysés : inutile de surveiller leur image en plus.
+  static final _blacksSure = <String>{};
+
   /// Pauses déjà passées, parmi les pauses prévues.
   static final _marksDone = <String, Set<Duration>>{};
 
@@ -882,7 +885,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final site = isNativeApp ? _session.updateSite : '${Uri.base}';
       final found = await _client.blackMoments(site, _item.id);
-      _blacksFound[_item.id] = found;
+      _blacksFound[_item.id] = found.times;
+      if (found.sure) _blacksSure.add(_item.id);
       if (mounted) setState(() {});
     } catch (_) {
       // Pas d'analyse sur ce site : le lecteur surveille l'image lui-même.
@@ -966,7 +970,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (_crossedMark(marks, pos)) await _startBreak();
       return;
     }
-    if (!_breakAllowed(pos)) return;
+    if (_blacksSure.contains(_item.id) || !_breakAllowed(pos)) return;
     // Pubs demandées d'avance : la pause commence sans attendre.
     _midAdsReady ??= _adBreak();
     _probing = true;

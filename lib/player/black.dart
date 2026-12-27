@@ -17,3 +17,8 @@ bool isBlackPicture(int count, int Function(int point, int color) at) {
   }
   return sum / count <= 12 && bright <= count * 0.01;
 }
+
+/// Message de mpv quand la photo de l'image n'a pas pu être faite (par
+/// exemple « Input image format vaapi not supported by libswscale. »).
+bool isPictureCheckError(String message) =>
+    message.contains('libswscale') || message.contains('screenshot');

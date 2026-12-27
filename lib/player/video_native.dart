@@ -50,22 +50,63 @@ class VideoElement {
         if (done) onEnded?.call();
       }),
     );
-    _subs.add(
-      _player.stream.error.listen((e) {
-        if (_errorSent || _opening == null) return;
-        // Un petit morceau abîmé (fréquent dans les vieux AVI) n'empêche pas
-        // de lire la suite ; beaucoup d'affilée, oui.
-        if (e.startsWith('Error decoding')) {
-          final now = DateTime.now();
-          _badParts
-            ..removeWhere((t) => now.difference(t).inSeconds >= 5)
-            ..add(now);
-          if (_badParts.length < 20) return;
-        }
-        _errorSent = true;
-        onError?.call('Lecture impossible : $e');
-      }),
-    );
+    _subs.add(_player.stream.error.listen(_onMpvError));
+  }
+
+  void _onMpvError(String e) {
+    if (_errorSent || _opening == null) return;
+    // Seule la vérification de l'image a échoué (voir [isBlack]) : la vidéo
+    // joue normalement.
+    if (isPictureCheckError(e)) {
+      _pictureFailed();
+      return;
+    }
+    // Un petit morceau abîmé (fréquent dans les vieux AVI) n'empêche pas
+    // de lire la suite ; beaucoup d'affilée, oui.
+    if (e.startsWith('Error decoding')) {
+      final now = DateTime.now();
+      _badParts
+        ..removeWhere((t) => now.difference(t).inSeconds >= 5)
+        ..add(now);
+      if (_badParts.length < 20) return;
+    } else if (!paused && position > Duration.zero) {
+      // La vidéo jouait : si elle avance encore dans 3 secondes, l'erreur
+      // était sans conséquence.
+      final before = position;
+      _doubt ??= Timer(const Duration(seconds: 3), () {
+        _doubt = null;
+        if (paused && !ended) return;
+        if (position - before < const Duration(seconds: 1)) _sendError(e);
+      });
+      return;
+    }
+    _sendError(e);
+  }
+
+  Timer? _doubt;
+
+  void _sendError(String e) {
+    if (_errorSent) return;
+    _errorSent = true;
+    onError?.call('Lecture impossible : $e');
+  }
+
+  /// Avec certaines cartes graphiques (Linux), l'image décodée par la carte
+  /// ne peut pas être relue. Retenu pour les vidéos suivantes.
+  static bool _cardUnreadable = false;
+
+  /// Depuis quand le processeur décode cette vidéo, pour relire l'image.
+  DateTime? _softwareSince;
+  bool _pictureUnreadable = false;
+
+  void _pictureFailed() {
+    _cardUnreadable = true;
+    final since = _softwareSince;
+    // Même avec le processeur (les dernières images de la carte sont alors
+    // passées) : on renonce.
+    if (since != null && DateTime.now().difference(since).inSeconds >= 3) {
+      _pictureUnreadable = true;
+    }
   }
 
   /// Le lecteur choisit lui-même les pistes audio et sous-titres du
@@ -93,7 +134,18 @@ class VideoElement {
 
   /// L'image affichée est toute noire (null : impossible à savoir).
   Future<bool?> isBlack() async {
+    if (_pictureUnreadable) return null;
     try {
+      if (_cardUnreadable && _softwareSince == null) {
+        // Plus grand que la haute définition : trop lourd pour le processeur.
+        if ((_player.state.height ?? 0) > 1088) {
+          _pictureUnreadable = true;
+          return null;
+        }
+        _softwareSince = DateTime.now();
+        await _mpv.setProperty('hwdec', 'no');
+        return null;
+      }
       final px = await _player.screenshot(format: null);
       if (px == null || px.length < 4) return null;
       // Quelques milliers de points répartis dans l'image suffisent (pas
@@ -109,6 +161,8 @@ class VideoElement {
   /// Charge une source. [hls] : flux converti par le serveur.
   void load(String url, {required bool hls, Duration start = Duration.zero}) {
     _errorSent = false;
+    _doubt?.cancel();
+    _doubt = null;
     _badParts.clear();
     _opening = () async {
       await _player.open(
@@ -254,6 +308,7 @@ vec4 hook() {
   void dispose() {
     onError = null;
     onEnded = null;
+    _doubt?.cancel();
     for (final s in _subs) {
       s.cancel();
     }

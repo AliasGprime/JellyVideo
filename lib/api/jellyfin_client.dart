@@ -539,7 +539,11 @@ class JellyfinClient {
   /// Écrans noirs d'un épisode, cherchés par le site JellyVideo [site]
   /// (« analyse/noirs.php »). La première fois, cela prend de quelques
   /// secondes à quelques minutes ; ensuite le résultat est gardé.
-  Future<List<Duration>> blackMoments(String site, String itemId) async {
+  /// [sure] : aucun n'a pu échapper à l'analyse.
+  Future<({List<Duration> times, bool sure})> blackMoments(
+    String site,
+    String itemId,
+  ) async {
     final uri = Uri.parse(site)
         .resolve('analyse/noirs.php')
         .replace(queryParameters: {'id': itemId});
@@ -548,10 +552,13 @@ class JellyfinClient {
         .timeout(const Duration(minutes: 6));
     if (res.statusCode != 200) throw Exception('Analyse : ${res.statusCode}');
     final j = jsonDecode(res.body) as Map<String, dynamic>;
-    return [
-      for (final s in j['noirs'] as List)
-        Duration(milliseconds: ((s as num) * 1000).round()),
-    ];
+    return (
+      times: [
+        for (final s in j['noirs'] as List)
+          Duration(milliseconds: ((s as num) * 1000).round()),
+      ],
+      sure: j['sur'] == true,
+    );
   }
 
   Future<List<VItem>> search(String term) async => _page(

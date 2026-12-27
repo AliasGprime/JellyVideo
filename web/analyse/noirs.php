@@ -4,7 +4,10 @@
  * pauses publicitaires du Mode Télé).
  *
  *   GET noirs.php?id=<id Jellyfin>   en-tête X-Jellyfin-Token : <jeton>
- *   -> {"noirs": [408.2, 798.6]}     (secondes)
+ *   -> {"noirs": [408.2, 798.6], "sur": true}     (secondes)
+ *
+ * sur : aucun écran noir n'a pu échapper à l'analyse, le lecteur n'a pas à
+ * surveiller l'image lui-même.
  *
  * L'adresse de Jellyfin vient de ../serveur.txt, jamais de la demande. Le
  * jeton doit donner accès à la vidéo. ffmpeg est celui de Jellyfin (ou celui
@@ -45,10 +48,11 @@ function analyser(string $ffmpeg, string $url, string $jeton, bool $complet, int
 
 [$ffmpeg, $base, $id, $jeton, $item] = demande(['Episode']);
 $fichier = __DIR__ . "/cache/$id.json";
-if ($g = garde($fichier, VERSION_ANALYSE)) repondre(200, ['noirs' => $g['noirs']]);
+$petite = ($item['Width'] ?? 9999) <= 1300;
+if ($g = garde($fichier, VERSION_ANALYSE)) repondre(200, ['noirs' => $g['noirs'], 'sur' => $petite]);
 $place = prendrePlace('place');
 // Faite entre-temps par une autre demande ?
-if ($g = garde($fichier, VERSION_ANALYSE)) repondre(200, ['noirs' => $g['noirs']]);
+if ($g = garde($fichier, VERSION_ANALYSE)) repondre(200, ['noirs' => $g['noirs'], 'sur' => $petite]);
 
 $url = "$base/Videos/$id/stream?static=true";
 $noirs = analyser($ffmpeg, $url, $jeton, false, 120);
@@ -58,8 +62,10 @@ if ($noirs === null) repondre(500, ['erreur' => 'analyse']);
 // Analyse complète, sauf en haute définition (trop longue).
 $duree = ($item['RunTimeTicks'] ?? 0) / 1e7;
 $milieu = array_filter($noirs, fn($t) => $t > $duree * 0.2 && $t < $duree * 0.88);
-if (!$milieu && ($item['Width'] ?? 9999) <= 1300) {
-    $noirs = analyser($ffmpeg, $url, $jeton, true, 200) ?? $noirs;
+if (!$milieu && $petite) {
+    $complet = analyser($ffmpeg, $url, $jeton, true, 200);
+    $noirs = $complet ?? $noirs;
+    $petite = $complet !== null;
 }
 @file_put_contents($fichier, json_encode(['v' => VERSION_ANALYSE, 'noirs' => $noirs]), LOCK_EX);
-repondre(200, ['noirs' => $noirs]);
+repondre(200, ['noirs' => $noirs, 'sur' => $petite]);
