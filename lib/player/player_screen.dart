@@ -30,12 +30,17 @@ class PlayerScreen extends StatefulWidget {
   /// Mode Télé, pause publicitaire : ce qui passe après cette pub (les
   /// autres pubs, puis le programme). Vide : ce n'est pas une pub.
   final List<VItem> then;
+
+  /// Suite d'une autre vidéo : si l'on vient de bouger la souris, les
+  /// commandes restent visibles d'une vidéo à l'autre.
+  final bool follows;
   const PlayerScreen({
     super.key,
     required this.item,
     this.start = Duration.zero,
     this.channel = false,
     this.then = const [],
+    this.follows = false,
   });
 
   @override
@@ -78,8 +83,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Position pendant que l'on fait glisser la barre de temps.
   double? _dragMs;
 
-  bool _controls = true;
+  /// Commandes visibles : seulement quand la souris bouge (ou qu'on touche
+  /// l'écran), puis 3 secondes.
+  late bool _controls = widget.follows && _justUsed;
   Timer? _hideTimer;
+
+  /// Dernière fois que l'on s'est servi des commandes et dernier endroit de
+  /// la souris, gardés d'une vidéo à l'autre.
+  static DateTime _lastUse = DateTime(0);
+  static Offset? _mouse;
+  static bool get _justUsed =>
+      DateTime.now().difference(_lastUse) < const Duration(seconds: 3);
+
+  /// Entre deux vidéos, le rond de chargement n'apparaît que si l'attente
+  /// dure.
+  late bool _showWait = !widget.follows || _controls;
+  Timer? _waitTimer;
 
   Timer? _reportTimer;
   bool _reportedStart = false;
@@ -113,7 +132,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _measureAhead(widget.then);
     }
     _startMeasured();
+    if (!widget.follows) _mouse = null;
     _showControls();
+    _waitTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _showWait = true);
+    });
     _loadNeighbours();
     _loadOutros();
   }
@@ -320,6 +343,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _blackTimer?.cancel();
     _fade?.cancel();
     _hideTimer?.cancel();
+    _waitTimer?.cancel();
     _reportTimer?.cancel();
     final info = _info;
     if (info != null && !_finished) {
@@ -596,10 +620,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _fullscreen = fs;
         _buffered = buffered;
       });
-      if (pauseChanged) {
-        _reportProgress();
-        if (paused) _showControls(sticky: true);
-      }
+      if (pauseChanged) _reportProgress();
     }
     _checkCredits();
   }
@@ -819,6 +840,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               : Duration.zero,
           channel: widget.channel,
           then: then,
+          follows: true,
         ),
       ),
     );
@@ -1068,14 +1090,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   // ----------------------------------------------------------- Commandes
 
-  void _showControls({bool sticky = false}) {
+  /// Garde les commandes visibles encore 3 secondes ([sticky] : jusqu'au
+  /// prochain appel). Cachées, elles ne reviennent que si la souris a bougé
+  /// ou que l'écran est touché ([appear]).
+  void _showControls({bool sticky = false, bool appear = false}) {
+    if (!_controls && !appear) return;
+    _lastUse = DateTime.now();
     _hideTimer?.cancel();
     if (!_controls) setState(() => _controls = true);
     if (sticky) return;
     _hideTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted && !_video.paused && _dragMs == null) {
-        setState(() => _controls = false);
-      }
+      if (mounted && _dragMs == null) setState(() => _controls = false);
     });
   }
 
@@ -1086,7 +1111,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _showControls();
     } else {
       _video.pause();
-      _showControls(sticky: true);
+      _showControls();
     }
   }
 
@@ -1295,8 +1320,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
         autofocus: true,
         onKeyEvent: _onKey,
         child: MouseRegion(
-          cursor: _controls ? MouseCursor.defer : SystemMouseCursors.none,
-          onHover: (_) => _showControls(sticky: _video.paused),
+          cursor: _controls || _error != null
+              ? MouseCursor.defer
+              : SystemMouseCursors.none,
+          onHover: (e) {
+            // Une nouvelle vidéo sous une souris immobile n'est pas un
+            // mouvement.
+            final before = _mouse;
+            _mouse = e.position;
+            if (before == null || before == e.position) return;
+            _showControls(appear: true);
+          },
           // Plein écran : la molette règle le volume partout sur l'image.
           child: Listener(
             onPointerSignal: (e) {
@@ -1325,7 +1359,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     } else if (_controls) {
                       setState(() => _controls = false);
                     } else {
-                      _showControls();
+                      _showControls(appear: true);
                     }
                   },
                   onDoubleTap: toggleFullscreen,
@@ -1349,7 +1383,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       ),
                     ),
                   ),
-                if ((_loading || _waiting) && _error == null)
+                if ((_loading || _waiting) && _showWait && _error == null)
                   const Center(
                     child: IgnorePointer(
                       child: CircularProgressIndicator(color: Colors.white),
